@@ -2,6 +2,12 @@
 
 Updated: 2026-11-28
 
+## 2026-11-28 PWA offline shell
+
+- PR #25 merged as `944c75a`; its production deployment `dpl_ABjrqF5bWZWuc25i3FaU4znbnQ6o` reached READY. The original 140-path dirty worktree remains untouched.
+- Branch `codex/pwa-offline-shell-20261128` adds install icons, a scoped manifest, and a network-first navigation-only offline fallback. It does not cache API responses, private pages, JS bundles, or ticket data. The previous lazy-chunk recovery remains in place.
+- On this exact branch: focused offline tests 2/2, full suite 277/277, lint and production build pass. The build includes `sw.js`, `offline.html`, and 192/512 PNG icons. No database write or Neon read was needed.
+
 ## 2026-11-28 isolated Firestore query cache
 
 - Neon account status is being checked by the owner; browser access did not provide reliable account telemetry. Do not block independent work on it.
