@@ -2,6 +2,13 @@
 
 Updated: 2026-11-28
 
+## 2026-11-28 isolated Firestore query cache
+
+- Neon account status is being checked by the owner; browser access did not provide reliable account telemetry. Do not block independent work on it.
+- The original `elite-analytics-production` worktree still has all 140 dirty paths. Its existing verified backup remains at `C:\Users\Nemanja\.codex\backups\elitevip-main-worktree-20261127-140path-refresh`; no path was reset or deleted.
+- Branch `codex/firestore-query-cache-20261128` starts at `origin/main` after PR #24. It selectively carries the bounded LRU Firestore query-cache change and its focused test from the dirty worktree, without analytics/collector migrations.
+- On this exact branch, focused cache tests pass 3/3, the full suite passes 275/275, and lint and production build pass. No Firestore write, Neon query, source activation, or production deploy was performed for this change.
+
 ## 2026-11-27 production analytics and Turso collector policy
 
 - PR #20 (`e547787`) and PR #21 (`218f881`) are merged and Production deployments `dpl_4TNQvUXEdzzrMFPYZaJAifJpAdQo` and `dpl_EHZ4rSSa5WiLZwrQ59pX9owJKJaZ` reached READY. Authenticated production `/admin/historical-analytics` now shows the database-unavailable message and does not offer schema initialization on HTTP 503. This proves the old missing-schema label was misleading; it does **not** prove whether analytics tables exist. Production Neon SQL access remains blocked/unverified; no migration was run.
