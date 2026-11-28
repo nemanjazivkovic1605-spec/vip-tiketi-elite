@@ -15,3 +15,9 @@ const application = (
 );
 if (prerendered) hydrateRoot(root, application);
 else createRoot(root).render(application);
+
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    void navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+  }, { once: true });
+}
