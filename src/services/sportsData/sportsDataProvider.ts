@@ -49,8 +49,20 @@ const cacheTtlMinutes = Number(process.env.SPORTS_STATS_CACHE_TTL_MINUTES);
 const CACHE_TTL_MS = Number.isFinite(cacheTtlMinutes) && cacheTtlMinutes >= 15 && cacheTtlMinutes <= 60
   ? cacheTtlMinutes * 60 * 1000
   : DEFAULT_CACHE_TTL_MS;
+export const MAX_SPORTS_CACHE_ENTRIES = 250;
 const cache = new Map<string, { expiresAt: number; resolution: SportsDataResolution }>();
 const inFlight = new Map<string, Promise<SportsDataResolution>>();
+
+const pruneExpiredAndOldest = (now: number) => {
+  for (const [key, entry] of cache) {
+    if (entry.expiresAt <= now) cache.delete(key);
+  }
+  while (cache.size >= MAX_SPORTS_CACHE_ENTRIES) {
+    const oldest = cache.keys().next().value as string | undefined;
+    if (oldest === undefined) break;
+    cache.delete(oldest);
+  }
+};
 
 const providers: SportsDataProvider[] = [
   apiFootballProvider,
@@ -129,6 +141,8 @@ export async function resolveSportsDataWithProviders(
   const cacheKey = buildSportsDataCacheKey(lookup);
   const cached = cache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) {
+    cache.delete(cacheKey);
+    cache.set(cacheKey, cached);
     debugProvider('cache hit', {
       provider: cached.resolution.stats?.provider || null,
       fixtureId: cached.resolution.stats?.fixtureId || lookup.fixtureId || null,
@@ -148,6 +162,7 @@ export async function resolveSportsDataWithProviders(
       if (!hasMeaningfulEnrichedStats(stats)) continue;
 
       const resolution = { stats, fromCache: false, attemptedProviders };
+      pruneExpiredAndOldest(Date.now());
       cache.set(cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS, resolution });
       debugProvider('provider success', {
         provider: provider.id,
@@ -167,6 +182,7 @@ export async function resolveSportsDataWithProviders(
   }
 
   const resolution = { stats: null, fromCache: false, attemptedProviders };
+  pruneExpiredAndOldest(Date.now());
   cache.set(cacheKey, { expiresAt: Date.now() + CACHE_TTL_MS, resolution });
   debugProvider('no enrichment found', {
     provider: null,
@@ -190,6 +206,6 @@ export const getEnrichedMatchStats = (
         inFlight.delete(cacheKey);
       }
     });
-  inFlight.set(cacheKey, request);
+  if (inFlight.size < MAX_SPORTS_CACHE_ENTRIES) inFlight.set(cacheKey, request);
   return request;
 };

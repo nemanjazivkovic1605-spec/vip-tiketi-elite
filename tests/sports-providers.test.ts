@@ -5,6 +5,7 @@ import { loadIndependentOdds, mapVerifiedOdds, oddsSportForFixture } from '../se
 import { getSportsKey } from '../server/sportsApi.ts';
 import { resultQueueCursor } from '../server/resultsQueue.ts';
 import { resolveFootballData } from '../server/footballData.ts';
+import { clearSportsDataCache, MAX_SPORTS_CACHE_ENTRIES, resolveSportsDataWithProviders } from '../src/services/sportsData/sportsDataProvider.ts';
 
 const fixture = mapOpenLigaMatch({ matchID: 12, matchDateTimeUTC: '2099-11-10T19:00:00Z', leagueName: '1. Bundesliga', leagueShortcut: 'bl1',
   team1: { teamName: 'Bayern Munich' }, team2: { teamName: 'Borussia Dortmund' }, matchIsFinished: false, matchResults: [] })!;
@@ -63,6 +64,31 @@ test('free feed cache coalesces repeated requests without Firestore writes', asy
     await cachedSportsJson(url);
     assert.equal(calls, 1);
   } finally { globalThis.fetch = original; }
+});
+
+test('sports enrichment cache is bounded and retains recently used entries', async () => {
+  clearSportsDataCache();
+  const calls = new Map<string, number>();
+  const provider = { id: 'test', endpointLabel: 'isolated', getEnrichedStats: async (lookup: { homeTeam: string }) => {
+    calls.set(lookup.homeTeam, (calls.get(lookup.homeTeam) || 0) + 1);
+    return { provider: 'test', standings: [{ team: lookup.homeTeam }] };
+  } };
+  const lookup = (index: number) => ({ homeTeam: `Home ${index}`, awayTeam: 'Away', date: '2026-11-29' });
+  try {
+    for (let index = 0; index < MAX_SPORTS_CACHE_ENTRIES; index++) {
+      await resolveSportsDataWithProviders(lookup(index), [provider]);
+    }
+    await resolveSportsDataWithProviders(lookup(0), [provider]);
+    await resolveSportsDataWithProviders(lookup(MAX_SPORTS_CACHE_ENTRIES), [provider]);
+
+    assert.equal((await resolveSportsDataWithProviders(lookup(0), [provider])).fromCache, true);
+    assert.equal((await resolveSportsDataWithProviders(lookup(2), [provider])).fromCache, true);
+    assert.equal((await resolveSportsDataWithProviders(lookup(1), [provider])).fromCache, false);
+    assert.equal(calls.get('Home 0'), 1);
+    assert.equal(calls.get('Home 1'), 2);
+  } finally {
+    clearSportsDataCache();
+  }
 });
 
 test('result pagination does not skip the second half of a due window or a timed-out batch', () => {
