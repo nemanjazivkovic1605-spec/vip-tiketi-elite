@@ -2,6 +2,12 @@
 
 Updated: 2026-11-28
 
+## 2026-11-29 bounded sports enrichment cache
+
+- Branch `codex/sports-enrichment-cache-bound-20261129` adds a 250-entry LRU bound to the existing sports enrichment cache and caps the in-flight map. It preserves existing cache keys, TTL, provider order, and result mapping.
+- Regression coverage fills the cache past capacity, touches the oldest entry, and confirms only the true least-recently-used key is fetched again.
+- On this exact branch: targeted provider tests 7/7, full suite 279/279, lint and production build pass. No provider call to an external API or database write was made; tests use an injected in-memory stub.
+
 ## 2026-11-28 HT/FT public result filter
 
 - PR #26 merged as `4787a8a`; Production deployment `dpl_Br3wPT36W2MypmuNqUitA2QN15SH` reached READY with nine functions.
