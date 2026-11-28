@@ -1,5 +1,5 @@
 import type { FinderFilters, PublicFootballPageData, PublicMatch, PublicMatchPreview, PublicSnapshot } from '../../src/types/publicFootball.js';
-import { publicAggregate, publicTeamForm } from './stats.js';
+import { publicAggregate, publicTeamForm, publicTransition } from './stats.js';
 import { addDays, localDate, validDate } from '../sportsApi.js';
 import { isPublicTeamMatch, publicDirectory, publicPairKey, publicTeamSummary } from './directory.js';
 import { COLLECTOR_MAX_RESULT_AGE_DAYS } from './collector.js';
@@ -35,6 +35,8 @@ export function buildPublicFootballPage(snapshot:PublicSnapshot,page:PublicFootb
   const pair=page==='pair'?directory.pairByKey.get(publicPairKey(params.get('first')||'',params.get('second')||''))||null:null;
   const season=params.get('season')||'';
   if(season && !(league||team)?.seasons.includes(season))throw new Error('Izabrana sezona nije dostupna za ovaj pregled.');
+  const transition=['overview','league'].includes(page)?params.get('htft')||'':'';
+  if(transition&&!/^[1X2]\/[1X2]$/.test(transition))throw new Error('Neispravan HT/FT prelaz.');
   const scope=snapshot.matches.filter(row=>(!league||row.league.slug===league.slug)&&(!season||row.season===season)
     &&(!team||isPublicTeamMatch(row,team))&&(!pair||isPublicTeamMatch(row,pair.first)&&isPublicTeamMatch(row,pair.second)));
   const upcomingOffset=['league','team','pair'].includes(page)?Number(params.get('upcomingOffset')||0):filters.offset;
@@ -53,8 +55,10 @@ export function buildPublicFootballPage(snapshot:PublicSnapshot,page:PublicFootb
   const total=page==='finder'?rows.length:candidates.length;
   const completed=scope.filter(row=>row.status==='finished'&&row.ft.home!==null).sort((a,b)=>-order(a,b));
   const h2h=match?snapshot.matches.filter(row=>row.id!==match.id&&row.league.country===match.league.country&&row.status==='finished'&&row.ft.home!==null&&row.date<match.date&&[row.homeTeam,row.awayTeam].includes(match.homeTeam)&&[row.homeTeam,row.awayTeam].includes(match.awayTeam)).sort((a,b)=>-order(a,b)).slice(0,10):[];
-  const resultOffset=['league','team','pair'].includes(page)?filters.offset:0;
-  const resultScope=page==='today'?completed.filter(row=>row.date===today):completed;
+  const resultOffset=page==='overview'?Number(params.get('resultsOffset')||0):['league','team','pair'].includes(page)?filters.offset:0;
+  if(!Number.isInteger(resultOffset)||resultOffset<0||resultOffset>20000)throw new Error('Neispravna stranica rezultata.');
+  const resultScope=(page==='today'?completed.filter(row=>row.date===today):completed)
+    .filter(row=>!transition||publicTransition(row)===transition);
   const search=filters.search.toLocaleLowerCase();
   const teams=page==='teams'?directory.teams.filter(row=>(!filters.league||row.leagues.includes(filters.league))&&(!search||row.name.toLocaleLowerCase().includes(search))):[];
   const pairs=page==='h2h'?directory.pairs.filter(row=>(!filters.league||row.leagues.includes(filters.league))&&(!search||`${row.first.name} ${row.second.name}`.toLocaleLowerCase().includes(search))):[];

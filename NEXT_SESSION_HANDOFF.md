@@ -2,6 +2,12 @@
 
 Updated: 2026-11-28
 
+## 2026-11-28 HT/FT public result filter
+
+- PR #26 merged as `4787a8a`; Production deployment `dpl_Br3wPT36W2MypmuNqUitA2QN15SH` reached READY with nine functions.
+- Branch `codex/htft-result-filter-20261128` adds clickable HT/FT transition counts and a separately paginated list of the corresponding completed matches on `/fudbal` and league pages. It reads the existing public snapshot only, preserves league result `offset` links, and exposes Match Finder in mobile football navigation. Filtered URLs are `noindex` and retain the base canonical URL.
+- Focused public-football tests pass 7/7. The full suite passed 278/278 before the final SEO-only `noindex` addition; the focused test, lint and production build passed again after it. No database write, source activation, or Neon query was made.
+
 ## 2026-11-28 PWA offline shell
 
 - PR #25 merged as `944c75a`; its production deployment `dpl_ABjrqF5bWZWuc25i3FaU4znbnQ6o` reached READY. The original 140-path dirty worktree remains untouched.

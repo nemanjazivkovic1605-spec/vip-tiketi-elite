@@ -6,6 +6,7 @@ import { normalizeHistoricalJson } from '../server/footballAnalytics/historicalP
 import { mapPublicFootballMatch, PUBLIC_FIELDS, type PublicInput } from '../server/publicFootball/policy.ts';
 import { preparePublicFootball,readPublicSnapshot,savePublicSnapshot,publicSnapshotCache,snapshotFromMatches } from '../server/publicFootball/store.ts';
 import { buildPublicFootballPage,parseFinderFilters } from '../server/publicFootball/model.ts';
+import { renderPublicFootball } from '../server/publicFootball/view.tsx';
 import { publicTeamForm,publicAggregate } from '../server/publicFootball/stats.ts';
 import type { PublicMatch } from '../src/types/publicFootball.ts';
 
@@ -54,4 +55,29 @@ test('finder validates dates, pagination and statistical thresholds and excludes
   const next=buildPublicFootballPage(snapshot,'finder',new URLSearchParams('offset=30'),now);assert.equal(next.rows.length,5);
   assert.equal(buildPublicFootballPage(snapshot,'finder',new URLSearchParams('form=50'),now).rows.length,0);
   assert.throws(()=>parseFinderFilters(new URLSearchParams('from=2026-11-01'),now));assert.throws(()=>parseFinderFilters(new URLSearchParams('form=101'),now));assert.throws(()=>parseFinderFilters(new URLSearchParams('offset=-1'),now));
+});
+test('HT/FT transition cards filter real completed matches with independent result pagination',()=>{
+  const comeback=Array.from({length:31},(_,index)=>({...fixture(index+1,'2026-11-10'),status:'finished' as const,ht:{home:0,away:1},ft:{home:2,away:1}}));
+  const other={...fixture(40,'2026-11-10'),status:'finished' as const,ht:{home:1,away:0},ft:{home:2,away:0}};
+  const snapshot=snapshotFromMatches([...comeback,other,fixture(41)],now);
+  const params=new URLSearchParams('htft=2%2F1');
+  const first=buildPublicFootballPage(snapshot,'overview',params,now);
+  assert.equal(first.aggregate.withHtFt,32);
+  assert.equal(first.resultsTotal,31);
+  assert.equal(first.results.length,30);
+  assert(first.results.every(row=>row.ht.home===0&&row.ht.away===1));
+  const second=buildPublicFootballPage(snapshot,'overview',new URLSearchParams('htft=2%2F1&resultsOffset=30'),now);
+  assert.equal(second.results.length,1);
+  const league=buildPublicFootballPage(snapshot,'league',new URLSearchParams(`slug=${snapshot.leagues[0].slug}&htft=2%2F1&offset=30`),now);
+  assert.equal(league.results.length,1);
+  assert.equal(buildPublicFootballPage(snapshot,'overview',new URLSearchParams(),now).resultsTotal,32);
+  assert.throws(()=>buildPublicFootballPage(snapshot,'overview',new URLSearchParams('htft=4%2F1'),now));
+  assert.throws(()=>buildPublicFootballPage(snapshot,'overview',new URLSearchParams('htft=2%2F1&resultsOffset=-1'),now));
+  const html=renderPublicFootball(first,params);
+  assert.match(html,/<meta name="robots" content="noindex,follow">/);
+  assert.match(html,/id="results"/);
+  assert.match(html,/Rezultati HT\/FT 2\/1/);
+  assert.match(html,/aria-label="Prikaži utakmice sa HT\/FT prelazom 2\/1"/);
+  assert.match(html,/href="\?htft=2%2F1&amp;resultsOffset=30"/);
+  assert.match(html,/class="fp-mobile-nav"[^>]*>.*?Match Finder<\/a>/s);
 });

@@ -44,7 +44,7 @@ export function publicPageSeo(data: PublicFootballPageData, params: URLSearchPar
   }
   if (data.page === 'overview') description = 'Detaljna statistika utakmica, klubova i liga.';
   const noindex = data.page === 'finder' || !!data.pair && !data.pair.finished
-    || ['from', 'to', 'league', 'form', 'over25', 'btts', 'comebacks', 'sample', 'offset', 'upcomingOffset', 'search', 'season'].some(key => params.has(key));
+    || ['from', 'to', 'league', 'form', 'over25', 'btts', 'comebacks', 'sample', 'offset', 'upcomingOffset', 'resultsOffset', 'htft', 'search', 'season'].some(key => params.has(key));
   const structured = { '@context': 'https://schema.org', '@graph': [
     { '@type': entity ? 'WebPage' : 'CollectionPage', name: title, url: PUBLIC_ORIGIN + path, inLanguage: 'sr-Latn', description,
       ...(entity ? { mainEntity: entity } : {}) },
