@@ -18,7 +18,7 @@ export function DirectoryView({ data, params }: { data: PublicFootballPageData; 
       <div className="fp-directory-list">{teams ? data.teams?.map(team => <a href={teamPath(team)} className="fp-directory-row" key={team.slug}>
         <span><strong>{team.name}</strong><small>{team.country} · {team.seasons.join(', ')}</small></span><span>{team.finished} završenih / {team.matches} ukupno</span><ChevronRight size={15}/>
       </a>) : data.pairs?.map(pair => <a href={pairPath(pair.first, pair.second)} className="fp-directory-row" key={pair.first.slug + '/' + pair.second.slug}>
-        <span><strong>{pair.first.name} — {pair.second.name}</strong><small>Poslednji zabeležen termin: {publicDate(pair.latestDate)}</small></span><span>{pair.finished} završenih susreta</span><ChevronRight size={15}/>
+        <span><strong>{pair.first.name} — {pair.second.name}</strong><small>{pair.latestDate ? `Poslednji završen susret: ${publicDate(pair.latestDate)}` : 'Nema potvrđenog završenog susreta'}{pair.nextDate ? ` · Naredni provereni termin: ${publicDate(pair.nextDate)}` : ''}</small></span><span>{pair.finished} završenih susreta</span><ChevronRight size={15}/>
       </a>)}</div>
       {!data.directoryTotal && <p className="fp-empty">Nema javnih podataka za ovaj izbor. Probajte drugi naziv ili ligu.</p>}
       <nav className="fp-pagination" aria-label="Stranice pregleda">{data.filters.offset > 0 ? <a className="fp-button" href={pageLink(Math.max(0, data.filters.offset - 30))}><ChevronLeft size={14}/>Prethodnih 30</a> : <span/>}
