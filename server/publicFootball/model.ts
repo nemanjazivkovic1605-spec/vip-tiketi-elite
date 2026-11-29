@@ -28,7 +28,7 @@ export function buildPublicFootballPage(snapshot:PublicSnapshot,page:PublicFootb
   const today=localDate(now);
   const input=page==='finder'||page==='overview'?params:page==='today'?new URLSearchParams({...Object.fromEntries(params),from:today,to:today})
     :new URLSearchParams({offset:params.get('offset')||'0',search:params.get('search')||'',league:params.get('league')||''});
-  const filters=parseFinderFilters(input,now),directory=publicDirectory(snapshot);
+  const filters=parseFinderFilters(input,now),directory=publicDirectory(snapshot,now);
   const league=page==='league'?snapshot.leagues.find(row=>row.slug===params.get('slug'))||null:null;
   const match=page==='match'?snapshot.matches.find(row=>row.id===params.get('id'))||null:null;
   const team=page==='team'?directory.teamBySlug.get(params.get('slug')||'')||null:null;

@@ -43,6 +43,28 @@ test('team directories are derived only from real public participants and separa
   assert.equal(JSON.stringify(value), before);
 });
 
+test('H2H directory separates the last completed match from a future fixture', () => {
+  const past = match({ date: '2026-11-10', status: 'finished', ft: { home: 2, away: 1 }, ht: { home: 0, away: 1 } });
+  const future = match({ date: '2027-05-10', status: 'scheduled', kickoffAt: '2027-05-10T19:00:00Z', checkedAt: now.toISOString(),
+    ft: { home: null, away: null }, ht: { home: null, away: null } });
+  const pair = publicDirectory(snapshotFromMatches([past, future], now), now).pairs[0];
+  assert.equal(pair.latestDate, '2026-11-10');
+  assert.equal(pair.nextDate, null, 'far-future entries are not presented as verified upcoming fixtures');
+  const nearFuture = { ...future, date: '2026-11-25', kickoffAt: '2026-11-25T19:00:00Z' };
+  const currentPair = publicDirectory(snapshotFromMatches([past, nearFuture], now), now).pairs[0];
+  assert.equal(currentPair.latestDate, '2026-11-10');
+  assert.equal(currentPair.nextDate, '2026-11-25');
+});
+
+test('H2H next fixture cache expires after kickoff on the same local day', () => {
+  const upcoming = match({ date: '2026-11-22', status: 'scheduled', kickoffAt: '2026-11-22T11:00:00Z',
+    ft: { home: null, away: null }, ht: { home: null, away: null } });
+  const value = snapshotFromMatches([upcoming], now);
+  assert.equal(publicDirectory(value, now).pairs[0].nextDate, '2026-11-22');
+  const afterKickoff = new Date('2026-11-22T12:00:00Z');
+  assert.equal(publicDirectory(value, afterKickoff).pairs[0].nextDate, null);
+});
+
 test('team statistics use actual results and attribute made/conceded comebacks to the correct side', () => {
   const directory = publicDirectory(snapshot), arsenal = directory.teamBySlug.get('england-arsenal')!, chelsea = directory.teamBySlug.get('england-chelsea')!;
   const home = publicTeamSummary(snapshot.matches, arsenal, now), away = publicTeamSummary(snapshot.matches, chelsea, now);

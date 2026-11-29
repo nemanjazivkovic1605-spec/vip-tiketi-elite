@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import { englishLeague } from '../server/footballAnalytics/englishPyramid.ts';
 import { hashId } from '../server/footballAnalytics/normalization.ts';
@@ -88,6 +89,9 @@ test('daily automation writes only after the one-time schedule gate; manual disp
   assert.equal(shouldWritePublicCollector('workflow_dispatch', 'false', 'true'), false);
   assert.equal(shouldWritePublicCollector('push', 'true', 'true'), false);
   assert.equal(shouldWritePublicCollector(undefined, undefined, undefined), false);
+  const workflow = readFileSync(new URL('../.github/workflows/football-data-collector.yml', import.meta.url), 'utf8');
+  assert.doesNotMatch(workflow, /^\s+if:\s+github\.event_name\s*!=\s*'schedule'/m,
+    'scheduled runs should produce a dry-run report even while production writes are disabled');
 });
 
 const makeResponse = () => ({

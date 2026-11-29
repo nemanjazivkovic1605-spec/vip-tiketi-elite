@@ -1,15 +1,18 @@
 import type { PublicMatch, PublicPair, PublicSnapshot, PublicTeam, PublicTeamSummary } from '../../src/types/publicFootball.js';
 import { publicCurrentTeamForm, publicTransition } from './stats.js';
 import { publicTeamSlug } from './paths.js';
-import { localDate } from '../sportsApi.js';
+import { addDays, localDate } from '../sportsApi.js';
+import { COLLECTOR_MAX_RESULT_AGE_DAYS } from './collector.js';
 
 type Directory = { teams: PublicTeam[]; pairs: PublicPair[]; teamBySlug: Map<string, PublicTeam>; pairByKey: Map<string, PublicPair> };
-const cache = new WeakMap<PublicSnapshot, Directory>();
+const DIRECTORY_CACHE_TTL_MS = 5 * 60_000;
+const cache = new WeakMap<PublicSnapshot, { day: string; createdAt: number; value: Directory }>();
 export const publicPairKey = (first: string, second: string) => [first, second].sort().join('/');
 
-export function publicDirectory(snapshot: PublicSnapshot): Directory {
+export function publicDirectory(snapshot: PublicSnapshot, now = new Date()): Directory {
+  const today = localDate(now);
   const existing = cache.get(snapshot);
-  if (existing) return existing;
+  if (existing?.day === today && now.getTime() - existing.createdAt < DIRECTORY_CACHE_TTL_MS) return existing.value;
   const teamBySlug = new Map<string, PublicTeam>(), pairByKey = new Map<string, PublicPair>();
   for (const match of snapshot.matches) {
     const participants = [match.homeTeam, match.awayTeam].map(name => {
@@ -24,10 +27,18 @@ export function publicDirectory(snapshot: PublicSnapshot): Directory {
     }).sort((a, b) => a.slug.localeCompare(b.slug));
     if (participants[0].slug === participants[1].slug) continue;
     const key = publicPairKey(participants[0].slug, participants[1].slug);
-    const pair = pairByKey.get(key) || { first: participants[0], second: participants[1], leagues: [], matches: 0, finished: 0, latestDate: '' };
+    const pair = pairByKey.get(key) || { first: participants[0], second: participants[1], leagues: [], matches: 0, finished: 0, latestDate: '', nextDate: null };
     pair.matches++;
-    pair.finished += Number(match.status === 'finished' && match.ft.home !== null && match.ft.away !== null);
-    if (match.date > pair.latestDate) pair.latestDate = match.date;
+    const completed = match.status === 'finished' && match.ft.home !== null && match.ft.away !== null && match.date <= today;
+    pair.finished += Number(completed);
+    if (completed && match.date > pair.latestDate) pair.latestDate = match.date;
+    const checkedAt = match.checkedAt ? Date.parse(match.checkedAt) : NaN;
+    const recentlyVerified = Number.isFinite(checkedAt) && checkedAt <= now.getTime() + 5 * 60_000
+      && now.getTime() - checkedAt <= COLLECTOR_MAX_RESULT_AGE_DAYS * 86_400_000;
+    const upcoming = recentlyVerified && ['scheduled', 'unknown'].includes(match.status)
+      && match.ft.home === null && match.ft.away === null && match.date >= today && match.date <= addDays(today, 30)
+      && (!match.kickoffAt || Date.parse(match.kickoffAt) > now.getTime());
+    if (upcoming && (!pair.nextDate || match.date < pair.nextDate)) pair.nextDate = match.date;
     if (!pair.leagues.includes(match.league.slug)) pair.leagues.push(match.league.slug);
     pairByKey.set(key, pair);
   }
@@ -35,7 +46,7 @@ export function publicDirectory(snapshot: PublicSnapshot): Directory {
     pairs: [...pairByKey.values()].sort((a, b) => b.latestDate.localeCompare(a.latestDate) || publicPairKey(a.first.slug, a.second.slug).localeCompare(publicPairKey(b.first.slug, b.second.slug))),
     teamBySlug, pairByKey };
   for (const team of value.teams) team.seasons.sort().reverse();
-  cache.set(snapshot, value);
+  cache.set(snapshot, { day: today, createdAt: now.getTime(), value });
   return value;
 }
 

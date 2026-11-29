@@ -18,7 +18,7 @@ export type PublicMatch = {
 };
 export type PublicLeague = PublicMatch['league'] & { matches: number; finished: number; withHt: number; seasons: string[]; latestDate: string; sources: PublicSource[] };
 export type PublicTeam = { slug: string; name: string; country: string; leagues: string[]; seasons: string[]; matches: number; finished: number };
-export type PublicPair = { first: PublicTeam; second: PublicTeam; leagues: string[]; matches: number; finished: number; latestDate: string };
+export type PublicPair = { first: PublicTeam; second: PublicTeam; leagues: string[]; matches: number; finished: number; latestDate: string; nextDate: string | null };
 export type PublicTeamSummary = { played: number; won: number; drawn: number; lost: number; goalsFor: number; goalsAgainst: number; home: number; away: number; madeComebacks: number; concededComebacks: number; htftSample: number; form5: PublicForm; form10: PublicForm };
 export type PublicSnapshotSourceFile = {
   path: string;
