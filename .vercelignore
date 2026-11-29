@@ -1,7 +1,11 @@
-.env
-.env.*
+.env*
 !.env.example
 *.log
 **/*.log
 .local-data
+.local-backups
+Downloads.zip
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
 **/.local-data/**
