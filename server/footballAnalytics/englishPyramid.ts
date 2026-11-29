@@ -28,14 +28,20 @@ export function validHistoricalDate(date: string, season: string) {
   return date >= `${start}-07-01` && date < `${start + 1}-07-01`;
 }
 const clubAliases: Record<string, string> = {
-  manutd: 'Manchester United', manchesterutd: 'Manchester United',
-  mancity: 'Manchester City', spurs: 'Tottenham Hotspur', tottenham: 'Tottenham Hotspur',
+  manu: 'Manchester United', manunited: 'Manchester United', manutd: 'Manchester United', manchesterutd: 'Manchester United',
+  mancity: 'Manchester City', manchestercity: 'Manchester City',
+  spurs: 'Tottenham Hotspur', tottenham: 'Tottenham Hotspur',
   wolves: 'Wolverhampton Wanderers', westbrom: 'West Bromwich Albion', westbromwich: 'West Bromwich Albion',
-  qpr: 'Queens Park Rangers', sheffutd: 'Sheffield United', sheffieldutd: 'Sheffield United',
-  sheffwed: 'Sheffield Wednesday', nottmforest: 'Nottingham Forest', nottsforest: 'Nottingham Forest',
+  qpr: 'Queens Park Rangers', queensparkrangers: 'Queens Park Rangers',
+  sheffutd: 'Sheffield United', sheffieldutd: 'Sheffield United',
+  sheffwed: 'Sheffield Wednesday', sheffieldwed: 'Sheffield Wednesday',
+  nottmforest: 'Nottingham Forest', nottsforest: 'Nottingham Forest',
   mkdons: 'Milton Keynes Dons', brighton: 'Brighton & Hove Albion',
+  brightonandhovealbion: 'Brighton & Hove Albion',
 };
 export function englishClubName(value: string) {
   const trimmed = value.trim().replace(/\s+/g, ' ');
-  return clubAliases[key(trimmed.replace(/\b(fc|afc)\b/gi, ''))] || trimmed;
+  const withoutClubSuffix = trimmed.replace(/\b(?:football\s+club|f\.?c\.?|a\.?f\.?c\.?)\s*$/i, '').trim();
+  return clubAliases[key(withoutClubSuffix)] || trimmed;
 }
+
