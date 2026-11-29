@@ -349,4 +349,3 @@ test('active category read layer exposes full tickets only to the existing autho
   const free = { ...full, isVip: false };
   assert.equal(mapActiveTicketForAccess(mapTicketForPublic(free), free, { canAccessFree: true, canAccessVip: false }), free);
 });
-

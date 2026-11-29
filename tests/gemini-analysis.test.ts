@@ -257,4 +257,3 @@ test('the seven-second cooldown survives a minute-rate-window reset', async () =
   now += 2000;
   assert.equal((await callApi(handler, input)).statusCode, 429);
 });
-
