@@ -31,6 +31,7 @@ import {
   normalizePitchMatch,
   numberOrNull,
 } from "../server/footballAnalytics/normalization.ts";
+import { englishClubName } from "../server/footballAnalytics/englishPyramid.ts";
 import { importAnalyticsStep } from "../server/footballAnalytics/importer.ts";
 import {
   pitchCatalog,
@@ -84,6 +85,18 @@ const league: AnalyticsLeague = {
   seasons: ["2026/2027"],
   environment: "real",
 };
+
+test("canonicalizes only explicit English club aliases and preserves team distinctions", () => {
+  assert.equal(englishClubName("Man United FC"), "Manchester United");
+  assert.equal(englishClubName("Man Utd"), "Manchester United");
+  assert.equal(englishClubName("Spurs"), "Tottenham Hotspur");
+  assert.equal(englishClubName("Brighton and Hove Albion"), "Brighton & Hove Albion");
+  assert.equal(englishClubName("Queens Park Rangers AFC"), "Queens Park Rangers");
+  assert.equal(englishClubName("Sheffield Wednesday Women"), "Sheffield Wednesday Women");
+  assert.equal(englishClubName("Manchester United U21"), "Manchester United U21");
+  assert.equal(englishClubName("United"), "United");
+  assert.equal(englishClubName("Arsenal FC"), "Arsenal FC");
+});
 
 test("analytics schema is repeatable and persists after reopening a separate SQLite database", async () => {
   const directory = await mkdtemp(path.join(tmpdir(), "elite-analytics-"));
@@ -564,3 +577,4 @@ test("analytics read routes query stored data without fetching sports APIs or mu
     await db.close();
   }
 });
+
