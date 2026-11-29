@@ -65,6 +65,24 @@ export default function Stats() {
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [monthLoading, setMonthLoading] = useState(false);
   const monthRequest = useRef(0);
+  const monthDetailsRef = useRef<HTMLDivElement>(null);
+  const [monthDetailsVisible, setMonthDetailsVisible] = useState(false);
+
+  useEffect(() => {
+    const element = monthDetailsRef.current;
+    if (!element) return;
+    if (typeof IntersectionObserver === 'undefined') {
+      setMonthDetailsVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return;
+      setMonthDetailsVisible(true);
+      observer.disconnect();
+    }, { rootMargin: '240px 0px' });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
 
   const fetchData = async (showLoading = false, filter: StatsFilter = statsFilter) => {
     if (showLoading) setLoading(true);
@@ -114,13 +132,13 @@ export default function Stats() {
     let active = true;
     setMonthTips([]);
     setMonthHasMore(false);
-    setMonthLoading(Boolean(selectedMonth));
-    if (selectedMonth) void mockTipsService.getHistoryPage({ month: selectedMonth.key, category: statsFilter }).then((page) => {
+    setMonthLoading(Boolean(selectedMonth && monthDetailsVisible));
+    if (selectedMonth && monthDetailsVisible) void mockTipsService.getHistoryPage({ month: selectedMonth.key, category: statsFilter }).then((page) => {
       if (active) { setMonthTips(page.tips); setMonthCursor(page.cursor); setMonthHasMore(page.hasMore); }
     }).catch((error) => { if (active) setLoadError(error instanceof Error ? error.message : 'Pregled meseca nije dostupan.'); })
       .finally(() => { if (active && version === monthRequest.current) setMonthLoading(false); });
     return () => { active = false; monthRequest.current++; };
-  }, [selectedMonth?.key, statsFilter, refreshVersion]);
+  }, [selectedMonth?.key, statsFilter, refreshVersion, monthDetailsVisible]);
   const loadMonthPage = async () => {
     if (!selectedMonth || monthLoading) return;
     const version = monthRequest.current;
@@ -410,7 +428,7 @@ export default function Stats() {
         )}
       </section>
 
-      <div className="glass rounded-xl p-4 md:p-5">
+      <div ref={monthDetailsRef} className="glass rounded-xl p-4 md:p-5">
           <div className="flex items-start justify-between gap-4 mb-6">
             <div>
               <h2 className="text-2xl font-bold">Detaljan pregled</h2>
@@ -541,3 +559,4 @@ export default function Stats() {
     </div>
   );
 }
+
