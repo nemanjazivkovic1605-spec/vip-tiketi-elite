@@ -51,7 +51,7 @@ test('public Safe Pick projection reveals only match data and remains readable f
   assert.equal(projection.isVip, false);
   assert.equal(projection.locked, false);
   assert.equal(projection.analysis, '');
-  assert.equal(projection.vipAnalysis, undefined);
+  assert.equal((projection as any).vipAnalysis, undefined);
   assert.equal((projection as any).automation, undefined);
   assert.equal((projection.matches[0] as any).settledFor, undefined);
   assert.equal(projection.matches[0].analysis, '');
@@ -349,3 +349,4 @@ test('active category read layer exposes full tickets only to the existing autho
   const free = { ...full, isVip: false };
   assert.equal(mapActiveTicketForAccess(mapTicketForPublic(free), free, { canAccessFree: true, canAccessVip: false }), free);
 });
+

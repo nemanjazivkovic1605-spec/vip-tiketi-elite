@@ -196,7 +196,10 @@ test('AI API stays admin-only/manual-only and validates input before enrichment 
 test('AI API bounds parsed request bodies and oversized auth tokens before calling providers', async () => {
   let generated = 0;
   const deps = dependencies();
-  deps.generateProtectedSportsAnalysis = async () => { generated++; return { analysis, source: 'gemini' as const }; };
+  deps.generateProtectedSportsAnalysis = async () => {
+    generated++;
+    return { analysis, source: 'gemini' as const, model: 'gemini-3-flash-preview', aiCacheHit: false };
+  };
   const handler = createDailyAnalysisHandler(deps);
   const largeBody = await callApi(handler, { ...input, padding: 'x'.repeat(17 * 1024) });
   assert.equal(largeBody.statusCode, 413);
@@ -254,3 +257,4 @@ test('the seven-second cooldown survives a minute-rate-window reset', async () =
   now += 2000;
   assert.equal((await callApi(handler, input)).statusCode, 429);
 });
+
