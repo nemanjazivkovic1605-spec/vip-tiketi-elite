@@ -1,8 +1,7 @@
-.local-data
-.local-backups
-.env*
+.env
+.env.*
 !.env.example
-Downloads.zip
-*.sqlite
-*.sqlite-wal
-*.sqlite-shm
+*.log
+**/*.log
+.local-data
+**/.local-data/**
