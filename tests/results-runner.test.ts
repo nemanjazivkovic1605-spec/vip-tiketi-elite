@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
-import { verifyFootballCollectorToken, verifyResultsRunnerToken } from '../server/resultsRunnerAuth.ts';
+import { isResultsRunnerRequest, verifyFootballCollectorToken, verifyResultsRunnerToken } from '../server/resultsRunnerAuth.ts';
 
 test('result scheduler accepts only a signed, unexpired token for the exact production workflow', () => {
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -47,4 +47,16 @@ test('football collector scheduler accepts only its own signed production workfl
     { repository: 'fork/repo' }, { ref: 'refs/heads/feature' }, { event_name: 'pull_request' }, { exp: now - 1 }])
     assert.equal(verifyFootballCollectorToken(jwt(patch), [key], now), false);
   assert.equal(verifyResultsRunnerToken(jwt(), [key], now), false, 'collector token cannot authorize the result runner');
+});
+
+test('malformed and oversized OIDC tokens are rejected before fetching signing keys', async () => {
+  const previousFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async () => { calls++; throw new Error('must not fetch JWKS'); }) as typeof fetch;
+  try {
+    for (const token of ['a.b.c.d', `${'x'.repeat(16 * 1024 + 1)}.payload.signature`]) {
+      assert.equal(await isResultsRunnerRequest({ headers: { authorization: `Bearer ${token}` } } as any), false);
+    }
+    assert.equal(calls, 0);
+  } finally { globalThis.fetch = previousFetch; }
 });

@@ -3,6 +3,7 @@ import { Resend } from 'resend';
 import { initializeApp, cert, type App } from 'firebase-admin/app';
 import { getAuth as getAdminAuth, type Auth as AdminAuth } from 'firebase-admin/auth';
 import { sendCheckedEmail, escapeEmailHtml } from '../server/emailDelivery.js';
+import { readBearerToken } from '../server/http/bearerToken.js';
 
 const getEnvValue = (key: string, fallback = '') =>
   typeof process.env[key] === 'string' && process.env[key]?.trim()
@@ -87,7 +88,7 @@ const readBody = async (request: IncomingMessage) => {
 };
 
 const verifyIdToken = async (authorization?: string) => {
-  const token = authorization?.startsWith('Bearer ') ? authorization.slice(7).trim() : '';
+  const token = readBearerToken(authorization);
   if (!token) return null;
   const { adminAuth: auth } = initAdminSdk();
   if (!auth) return null;

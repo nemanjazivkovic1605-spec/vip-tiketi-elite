@@ -188,6 +188,21 @@ test('HTTP route rejects missing authorization, unsupported methods and forged u
   assert.equal([...db.documents.keys()].filter(path => path.startsWith('ticketPurchases/')).length, 0);
 });
 
+test('malformed guest links are rejected before reading request bodies or opening Firestore', async () => {
+  let bodyRead = false, dbOpened = false;
+  const handler = createTicketPurchasesHandler({ getDb: () => { dbOpened = true; return new MemoryFirestore() as any; }, identify: async () => buyer });
+  const request = {
+    method: 'POST', url: '/api/ticket-purchases', headers: { authorization: `Guest ${'x'.repeat(100_000)}` },
+    get body() { bodyRead = true; return { action: 'guest-read', ticketId: 'private' }; },
+  };
+  const response = { statusCode: 200, headers: {} as Record<string, string>, body: '',
+    setHeader(key: string, value: string) { this.headers[key.toLowerCase()] = value; }, end(value: string) { this.body = value; } };
+  await handler(request as any, response as any);
+  assert.equal(response.statusCode, 401);
+  assert.equal(bodyRead, false);
+  assert.equal(dbOpened, false);
+});
+
 test('HTTP checkout request and admin approval expose only the owner ticket and use private no-store responses', async () => {
   const { db, ticket } = fixture();
   const asBuyer = createTicketPurchasesHandler({ getDb: () => db as any, identify: async () => buyer });

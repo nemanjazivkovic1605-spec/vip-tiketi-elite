@@ -5,9 +5,10 @@ import { initAdminDb } from '../server/worldCupAutomation.js';
 import { assertPurchaseActor, readAdminTicketPurchases, readTicketPurchases, requestTicketPurchase, setTicketPurchaseStatus,
   TicketPurchaseError, type PurchaseActor } from '../server/ticketPurchases.js';
 import { readGuestTicketPurchase, requestGuestTicketPurchase } from '../server/guestTicketPurchases.js';
+import { readBearerToken } from '../server/http/bearerToken.js';
 
 async function identify(request: IncomingMessage, db: Firestore): Promise<PurchaseActor> {
-  const bearer = request.headers.authorization?.match(/^Bearer\s+(.+)$/)?.[1];
+  const bearer = readBearerToken(request.headers.authorization);
   if (!bearer) throw new TicketPurchaseError('Potrebna je prijava.', 401);
   let token;
   try { token = await getAuth().verifyIdToken(bearer, true); }
@@ -50,21 +51,21 @@ export const createTicketPurchasesHandler = (dependencies: { getDb: () => Firest
   const send = (status: number, data: unknown) => { response.statusCode = status; response.end(JSON.stringify(data)); };
   if (!['GET', 'POST'].includes(request.method || '')) return send(405, { error: 'Method not allowed.' });
   const guestHeader = request.headers.authorization?.startsWith('Guest ');
-  if (!guestHeader && !request.headers.authorization?.match(/^Bearer\s+\S+$/)) return send(401, { error: 'Potrebna je prijava ili privatan link za kupovinu.' });
+  const guestToken = guestHeader ? request.headers.authorization?.match(/^Guest ([a-f0-9]{64})$/)?.[1] : null;
+  if (guestHeader ? !guestToken : !readBearerToken(request.headers.authorization)) return send(401, { error: 'Potrebna je prijava ili privatan link za kupovinu.' });
   try {
     const body = request.method === 'POST' ? await bodyOf(request) : null;
     if (guestHeader) {
-      const token = request.headers.authorization?.match(/^Guest ([a-f0-9]{64})$/)?.[1];
-      if (!token || !body) return send(401, { error: 'Privatan link nije ispravan.' });
+      if (!guestToken || !body) return send(401, { error: 'Privatan link nije ispravan.' });
       if (!['guest-request', 'guest-read'].includes(String(body.action))) return send(403, { error: 'Akcija nije dozvoljena.' });
       if (typeof body.ticketId !== 'string' || body.action === 'guest-request' && typeof body.email !== 'string') return send(400, { error: 'Neispravan zahtev.' });
       const db = dependencies.getDb();
-      if (body.action === 'guest-read') return send(200, await readGuestTicketPurchase(db, body.ticketId, token));
+      if (body.action === 'guest-read') return send(200, await readGuestTicketPurchase(db, body.ticketId, guestToken));
       // Vercel overwrites these forwarding headers; locally use the connected peer.
       const forwarded = request.headers['x-vercel-forwarded-for'] || request.headers['x-forwarded-for'];
       const clientIp = process.env.VERCEL === '1' && typeof forwarded === 'string'
         ? forwarded.split(',')[0].trim().slice(0, 128) : request.socket?.remoteAddress || 'local';
-      return send(200, { purchase: await requestGuestTicketPurchase(db, body.ticketId, body.email as string, token, clientIp) });
+      return send(200, { purchase: await requestGuestTicketPurchase(db, body.ticketId, body.email as string, guestToken, clientIp) });
     }
     const db = dependencies.getDb(), actor = await dependencies.identify(request, db);
     assertPurchaseActor(actor);
