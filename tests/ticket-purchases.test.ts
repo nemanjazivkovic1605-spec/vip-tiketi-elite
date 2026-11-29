@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { Readable } from 'node:stream';
 import { MemoryFirestore } from './helpers/memoryFirestore.ts';
 import { TicketStatus, TipPublicationStatus, type Tip } from '../src/types.ts';
 import { mapActiveTicketForAccess, mapTicketForPublic } from '../src/services/tickets/ticketMappers.ts';
@@ -200,6 +201,23 @@ test('malformed guest links are rejected before reading request bodies or openin
   await handler(request as any, response as any);
   assert.equal(response.statusCode, 401);
   assert.equal(bodyRead, false);
+  assert.equal(dbOpened, false);
+});
+
+test('oversized streamed checkout bodies are rejected before authentication or database access', async () => {
+  let identifyCalls = 0, dbOpened = false;
+  const handler = createTicketPurchasesHandler({
+    getDb: () => { dbOpened = true; return new MemoryFirestore() as any; },
+    identify: async () => { identifyCalls++; return buyer; },
+  });
+  const request = Object.assign(Readable.from([Buffer.alloc(4097, 0x20)]), {
+    method: 'POST', url: '/api/ticket-purchases', headers: { authorization: 'Bearer synthetic-token' },
+  });
+  const response = { statusCode: 200, body: '', headers: {} as Record<string, string>,
+    setHeader(key: string, value: string) { this.headers[key.toLowerCase()] = value; }, end(value: string) { this.body = value; } };
+  await handler(request as any, response as any);
+  assert.equal(response.statusCode, 413);
+  assert.equal(identifyCalls, 0);
   assert.equal(dbOpened, false);
 });
 

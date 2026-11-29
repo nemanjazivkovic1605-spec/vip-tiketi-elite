@@ -127,6 +127,8 @@ test('fixture-result retains admin protection, parsed and streamed bodies and re
   assert.deepEqual(response.json, { result: fixture });
   const streamed = Object.assign(Readable.from([JSON.stringify(body)]), { url, method: 'POST', headers: { authorization: 'Bearer isolated-admin' } });
   assert.equal((await call(handler, streamed as any)).statusCode, 200);
+  const oversized = Object.assign(Readable.from([Buffer.alloc(8 * 1024 + 1, 0x20)]), { url, method: 'POST', headers: { authorization: 'Bearer isolated-admin' } });
+  assert.equal((await call(handler, oversized as any)).statusCode, 413);
   assert.equal(lookups.length, 2);
   assert.deepEqual(lookups[0], { fixtureId: '9', league: 'PL', date: '2026-11-20', homeTeam: 'Test Home', awayTeam: 'Test Away' });
   assert.equal((await call(handler, request(url, 'POST', {}, 'Bearer isolated-admin'))).statusCode, 400);

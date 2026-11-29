@@ -29,14 +29,18 @@ async function bodyOf(request: IncomingMessage) {
   let body: unknown;
   if (supplied !== undefined) body = typeof supplied === 'string' ? JSON.parse(supplied) : supplied;
   else {
-    let raw = '';
+    const chunks: Buffer[] = [];
+    let bytes = 0;
     for await (const chunk of request) {
-      raw += chunk;
-      if (Buffer.byteLength(raw) > 4096) throw new TicketPurchaseError('Zahtev je prevelik.', 413);
+      const value = typeof chunk === 'string' ? Buffer.from(chunk) : Buffer.from(chunk);
+      bytes += value.byteLength;
+      if (bytes > 4096) throw new TicketPurchaseError('Zahtev je prevelik.', 413);
+      chunks.push(value);
     }
-    body = JSON.parse(raw || '{}');
+    body = JSON.parse(chunks.length ? Buffer.concat(chunks).toString('utf8') : '{}');
   }
-  if (!body || typeof body !== 'object' || Array.isArray(body) || Buffer.byteLength(JSON.stringify(body)) > 4096) throw new TicketPurchaseError('Neispravan zahtev.');
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new TicketPurchaseError('Neispravan zahtev.');
+  if (Buffer.byteLength(JSON.stringify(body)) > 4096) throw new TicketPurchaseError('Zahtev je prevelik.', 413);
   const data = body as Record<string, unknown>;
   const fields = data.action === 'guest-request' ? ['action', 'ticketId', 'email']
     : data.action === 'guest-read' ? ['action', 'ticketId'] : ['action', 'ticketId', 'purchaseId', 'paymentVerified'];
