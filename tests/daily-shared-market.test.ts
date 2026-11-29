@@ -47,21 +47,21 @@ test('wide odds discovery supplies one FREE and two VIP singles without inventin
     assert.ok(data.candidates.length >= 3);
     assert.ok(data.candidates.every(pick => pick.analysisSource === 'market-odds' && pick.confidence === undefined && !pick.analysis && !pick.reasoning));
     const picks = selectDailyPublicationCandidates(date, data.candidates, [], now);
-    assert.deepEqual(picks.map(pick => pick.access), ['FREE', 'VIP', 'VIP']);
-    assert.equal(new Set(picks.map(pick => pick.fixtureId)).size, 3);
+    assert.deepEqual(picks.map(pick => pick.access), ['FREE', 'FREE', 'FREE', 'VIP']);
+    assert.equal(new Set(picks.map(pick => pick.fixtureId)).size, 4);
     assert.equal(new Set(picks.map(pick => pick.marketCategory)).size, 3);
     assert.equal(picks[0].odds, 1.8, 'market-only ranking targets a moderate real price, not the shortest possible quote');
     for (const pick of picks) assert.equal(pick.odds, ({ '1': 1.8, 'Over 2.5': 2.1, 'Under 3.5': 1.6 } as Record<string, number>)[pick.prediction]);
     const db = new MemoryFirestore();
-    assert.equal((await publishDailyCandidates(db as any, date, data.candidates, now)).saved, 3);
+    assert.equal((await publishDailyCandidates(db as any, date, data.candidates, now)).saved, 4);
     for (const [path, value] of db.documents) {
       undefinedFree(value);
       if (path.startsWith('publicDailyAnalyses/')) {
         assert.equal(value.locked, true); assert.equal(value.prediction, undefined); assert.equal(value.odds, undefined); assert.equal(value.analysis, undefined);
       }
     }
-    assert.equal([...db.documents.keys()].filter(path => path.startsWith('freeDailyAnalyses/')).length, 1);
-    assert.equal([...db.documents.keys()].filter(path => path.startsWith('publicDailyAnalyses/')).length, 2);
+    assert.equal([...db.documents.keys()].filter(path => path.startsWith('freeDailyAnalyses/')).length, 3);
+    assert.equal([...db.documents.keys()].filter(path => path.startsWith('publicDailyAnalyses/')).length, 1);
     assert.equal((await publishDailyCandidates(db as any, date, data.candidates, now)).saved, 0);
     await loadDailyCandidates(date, now);
     assert.equal(oddsCalls, 1, 'daily/product-compatible discovery shares the same cached quote request');

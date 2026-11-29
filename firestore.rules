@@ -100,6 +100,14 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // Active Safe Pick details are public only while its site-wide mode is FREE.
+    match /publicSafePicks/{ticketId} {
+      allow read: if isAdmin() || hasVipAccess() ||
+        !exists(/databases/$(database)/documents/settings/site) ||
+        get(/databases/$(database)/documents/settings/site).data.get('safePickAccess', 'FREE') == 'FREE';
+      allow write: if isAdmin();
+    }
+
     // Public statistics source contains only settled published tickets.
     match /publicStatsTickets/{ticketId} {
       allow read: if true;
@@ -150,9 +158,9 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Full FREE daily analyses are available after email verification.
+    // This projection contains FREE daily analyses only; VIP content stays in private collections.
     match /freeDailyAnalyses/{analysisId} {
-      allow read: if hasVerifiedEmail();
+      allow read: if true;
       allow write: if isAdmin();
     }
 

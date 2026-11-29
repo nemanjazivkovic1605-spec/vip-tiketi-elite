@@ -4,6 +4,7 @@ import {
   doc,
   documentId,
   getDoc,
+  getDocFromServer,
   getDocs,
   limit as queryLimit,
   onSnapshot,
@@ -38,7 +39,7 @@ import { calculateStats } from '../utils/ticketStats';
 import { getDailyPublicationMeta, getKickoffTime } from '../utils/dailyPublication';
 import { getCachedQuery, invalidateCachedQueries } from './firestore/queryCache';
 import { deleteDocIfExists, setDocIfChanged } from './firestore/incrementalWrite';
-import { mapActiveTicketForAccess, mapTicketForAdmin, mapTicketForFree, mapTicketForPublic, mapTicketForVip } from './tickets/ticketMappers';
+import { mapActiveTicketForAccess, mapSafePickForPublic, mapTicketForAdmin, mapTicketForFree, mapTicketForPublic, mapTicketForVip } from './tickets/ticketMappers';
 import { formatLeagueName } from '../utils/leagueMapper';
 import { isPublicHistorySnapshotEnabled, readPublicHistorySnapshot, refreshPublicHistorySnapshot } from './publicHistorySnapshot';
 import { getAutomaticProductTicketId, getTicketProductType } from '../utils/ticketProduct';
@@ -52,6 +53,7 @@ import { activeTicketDateRange, isCurrentActiveTicket } from '../utils/activeTic
 
 const TICKETS_COLLECTION = 'tickets';
 const PUBLIC_TICKETS_COLLECTION = 'publicTickets';
+const PUBLIC_SAFE_PICKS_COLLECTION = 'publicSafePicks';
 const PUBLIC_STATS_TICKETS_COLLECTION = 'publicStatsTickets';
 const PUBLIC_TICKETS_CACHE_KEY = 'tickets:public:all';
 const PUBLIC_VIP_TICKETS_CACHE_KEY = 'tickets:public:vip';
@@ -383,6 +385,7 @@ const syncPublicTicket = async (tip: Tip) => {
   if (normalized.publicationStatus !== TipPublicationStatus.PUBLISHED) {
     await Promise.all([
       deleteDocIfExists(getPublicTicketDoc(normalized.id)),
+      deleteDocIfExists(doc(db, PUBLIC_SAFE_PICKS_COLLECTION, normalized.id)),
       updatePublicStatsTicket(normalized.id, null),
     ]);
     invalidatePublicTicketCache();
@@ -390,6 +393,15 @@ const syncPublicTicket = async (tip: Tip) => {
   }
 
   await setDocIfChanged(getPublicTicketDoc(normalized.id), removeUndefined(mapTicketForPublic(normalized)));
+  if (getTicketProductType(normalized) === 'safe_pick'
+    && [TicketStatus.PENDING, TicketStatus.POSTPONED].includes(normalized.status)) {
+    const mode = (await getDoc(doc(db, 'settings', 'site'))).data()?.safePickAccess;
+    if (mode !== 'LOCKED') {
+      await setDocIfChanged(doc(db, PUBLIC_SAFE_PICKS_COLLECTION, normalized.id), removeUndefined(mapSafePickForPublic(normalized)));
+    } else await deleteDocIfExists(doc(db, PUBLIC_SAFE_PICKS_COLLECTION, normalized.id));
+  } else {
+    await deleteDocIfExists(doc(db, PUBLIC_SAFE_PICKS_COLLECTION, normalized.id));
+  }
 
   if (isFinishedForStats(normalized.status) && hasRealTicketOdds(normalized)) {
     await updatePublicStatsTicket(normalized.id, removeUndefined(mapTicketForPublic(normalized)));
@@ -560,8 +572,23 @@ export const mockTipsService = {
       return sortTicketsByDate([...new Map(docs.map(item => [item.id, mapTicketForPublic(normalizeTip({ ...item.data(), id: item.id } as Tip))])).values()])
         .filter(tip => isCurrentActiveTicket(tip)).slice(0, 50);
     });
-    if (!access.canAccessFree && !access.canAccessVip) return summaries;
     return Promise.all(summaries.map(async summary => {
+      if (getTicketProductType(summary) === 'safe_pick' && isAdminActiveTicketStatus(summary.status)) {
+        try {
+          const snapshot = await getDocFromServer(doc(db, PUBLIC_SAFE_PICKS_COLLECTION, summary.id));
+          if (snapshot.exists()) return mapSafePickForPublic(normalizeTip({ ...snapshot.data(), id: snapshot.id } as Tip));
+        } catch {
+          // Locked mode or unavailable public projection leaves the locked summary in place.
+        }
+        if (access.canAccessVip) {
+          try {
+            const snapshot = await getDoc(getTicketDoc(summary.id));
+            if (snapshot.exists()) return mapTicketForVip(normalizeTip({ ...snapshot.data(), id: snapshot.id } as Tip));
+          } catch { /* Keep the locked summary if the private ticket is unavailable. */ }
+        }
+        return summary;
+      }
+      if (!access.canAccessFree && !access.canAccessVip) return summary;
       if (!access.canAccessVip && summary.isVip) return summary;
       try {
         const snapshot = await getDoc(getTicketDoc(summary.id));
@@ -577,8 +604,11 @@ export const mockTipsService = {
       callback();
     };
     const onError = (error: unknown) => { console.error('Active tickets subscription failed:', error); callback(); };
-    const subscriptions = [activeTicketsQuery(), query(getPublicTicketsCollection(), where(documentId(), 'in', currentProductIds()))]
-      .map(source => onSnapshot(source, onChange, onError));
+    const subscriptions = [
+      onSnapshot(activeTicketsQuery(), onChange, onError),
+      onSnapshot(query(getPublicTicketsCollection(), where(documentId(), 'in', currentProductIds())), onChange, onError),
+      onSnapshot(doc(db, 'settings', 'site'), onChange, onError),
+    ];
     return () => subscriptions.forEach(unsubscribe => unsubscribe());
   },
 
@@ -730,8 +760,9 @@ export const mockTipsService = {
   resetTips: async (): Promise<void> => {
     const tips = await readAllTips();
     const publicTips = await getDocs(query(getPublicTicketsCollection()));
+    const publicSafePickTips = await getDocs(query(collection(db, PUBLIC_SAFE_PICKS_COLLECTION)));
     const publicStatsTips = await getDocs(query(getPublicStatsTicketsCollection()));
-    const plannedDeletes = tips.length + publicTips.size + publicStatsTips.size;
+    const plannedDeletes = tips.length + publicTips.size + publicSafePickTips.size + publicStatsTips.size;
     if (plannedDeletes > MAX_FRONTEND_BULK_WRITES) {
       throw new Error(`Reset je prekinut: planirano je ${plannedDeletes} Firestore brisanja. Za masovno odrzavanje koristite rucnu skriptu.`);
     }
@@ -739,6 +770,7 @@ export const mockTipsService = {
     await Promise.all([
       ...tips.map((tip) => deleteDoc(getTicketDoc(tip.id))),
       ...publicTips.docs.map((ticketDoc) => deleteDoc(getPublicTicketDoc(ticketDoc.id))),
+      ...publicSafePickTips.docs.map((ticketDoc) => deleteDoc(doc(db, PUBLIC_SAFE_PICKS_COLLECTION, ticketDoc.id))),
       ...publicStatsTips.docs.map((ticketDoc) => deleteDoc(getPublicStatsTicketDoc(ticketDoc.id))),
     ]);
     invalidatePublicTicketCache();
@@ -760,7 +792,9 @@ export const mockTipsService = {
     const uniqueTips = newTips.filter((tip) => !existingIds.has(tip.id));
     const plannedWrites = uniqueTips.reduce((total, tip) => {
       const published = tip.publicationStatus === TipPublicationStatus.PUBLISHED;
-      return total + 1 + (published ? 1 : 0) + (published && isFinishedForStats(tip.status) ? 1 : 0);
+      const safePickProjection = published && getTicketProductType(tip) === 'safe_pick'
+        && [TicketStatus.PENDING, TicketStatus.POSTPONED].includes(tip.status);
+      return total + 1 + (published ? 1 : 0) + (published && isFinishedForStats(tip.status) ? 1 : 0) + Number(safePickProjection);
     }, 0);
     if (plannedWrites > MAX_FRONTEND_BULK_WRITES) {
       throw new Error(`Masovni upis je prekinut: planirano je do ${plannedWrites} Firestore upisa. Koristite rucnu import skriptu sa dry-run proverom.`);
@@ -840,6 +874,7 @@ export const mockTipsService = {
     await Promise.all([
       deleteDoc(getTicketDoc(id)),
       deleteDocIfExists(getPublicTicketDoc(id)),
+      deleteDocIfExists(doc(db, PUBLIC_SAFE_PICKS_COLLECTION, id)),
       updatePublicStatsTicket(id, null),
     ]);
     invalidatePublicTicketCache();
@@ -886,6 +921,7 @@ export const mockTipsService = {
     });
     await Promise.all([
       deleteDocIfExists(getPublicTicketDoc(id)),
+      deleteDocIfExists(doc(db, PUBLIC_SAFE_PICKS_COLLECTION, id)),
       updatePublicStatsTicket(id, null),
     ]);
     invalidatePublicTicketCache();

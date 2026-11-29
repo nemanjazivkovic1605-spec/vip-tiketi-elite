@@ -18,20 +18,23 @@ export const dailyReservation = (id: string, item: DailyAnalysisItem): Reservati
   id, ...(item.fixtureId ? { fixtureId: item.fixtureId } : {}),
   ...(matchKey(item) ? { matchKey: matchKey(item) } : {}), access: item.access === 'VIP' ? 'VIP' : 'FREE',
 });
-export const publicationSlots = (existing: Reservation[]) => {
+export const publicationSlots = (existing: Reservation[], configuredFreeLimit?: number) => {
   const count = (access: 'FREE' | 'VIP') => existing.filter((item) => item.access === access).length;
+  const freeLimit = [3, 4, 5].includes(Number(configuredFreeLimit))
+    ? Number(configuredFreeLimit)
+    : numberSetting('DAILY_FREE_PICKS', 3, 0, 5);
   return [
-    ...Array(Math.max(0, numberSetting('DAILY_FREE_PICKS', 1, 0, 2) - count('FREE'))).fill('FREE'),
+    ...Array(Math.max(0, freeLimit - count('FREE'))).fill('FREE'),
     ...Array(Math.max(0, numberSetting('DAILY_VIP_PICKS', 2, 0, 3) - count('VIP'))).fill('VIP'),
   ] as Array<'FREE' | 'VIP'>;
 };
 
-export function selectDailyPublicationCandidates(date: string, candidates: Candidate[], reserved: Reservation[], now = new Date()) {
+export function selectDailyPublicationCandidates(date: string, candidates: Candidate[], reserved: Reservation[], now = new Date(), freeLimit?: number) {
   const ids = new Set(reserved.map(item => item.id)), fixtures = new Set(reserved.map(item => item.fixtureId).filter(Boolean));
   const matches = new Set(reserved.map(item => item.matchKey).filter(Boolean));
   return selectDailyPicks(candidates.filter(item => !ids.has(item.id) && !fixtures.has(item.fixtureId)
     && !matches.has(matchKey(item)) && isFreshOddsTimestamp(item.oddsUpdatedAt, now)
-    && item.date === date && Date.parse(item.kickoffAt || '') > now.getTime() + 30 * 60_000), publicationSlots(reserved));
+    && item.date === date && Date.parse(item.kickoffAt || '') > now.getTime() + 30 * 60_000), publicationSlots(reserved, freeLimit));
 }
 
 export function analysisTicket(analysis: DailyAnalysisItem): Tip {
@@ -129,8 +132,9 @@ export async function publishDailyCandidates(db: Firestore, date: string, candid
   const manifestRef = db.collection('dailyAutomation').doc(date);
   return db.runTransaction(async (transaction) => {
     // Query and manifest are read together in the transaction; parallel cron/admin runs serialize here.
-    const [snapshot, manifest] = await Promise.all([
+    const [snapshot, manifest, settings] = await Promise.all([
       transaction.get(db.collection('dailyAnalyses').where('date', '==', date)), transaction.get(manifestRef),
+      transaction.get(db.collection('settings').doc('site')),
     ]);
     const reserved = new Map<string, Reservation>();
     for (const item of (manifest.data()?.published || []) as Reservation[]) reserved.set(item.id, item);
@@ -138,7 +142,7 @@ export async function publishDailyCandidates(db: Firestore, date: string, candid
       const item = document.data();
       reserved.set(document.id, dailyReservation(document.id, item as DailyAnalysisItem));
     }
-    const selected = selectDailyPublicationCandidates(date, candidates, [...reserved.values()], now);
+    const selected = selectDailyPublicationCandidates(date, candidates, [...reserved.values()], now, settings.data()?.dailyFreeLimit);
     if (!selected.length) return { saved: 0, fetched: candidates.length, skippedManualOverride: snapshot.docs.filter((doc) => doc.data().manualOverride).length };
     const existing = await transaction.getAll(...selected.flatMap((item) => [
       db.collection('dailyAnalyses').doc(item.id), db.collection('tickets').doc(`daily-${item.id}`),
