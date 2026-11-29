@@ -27,3 +27,27 @@ test('non-admin user document updates have no permissive catch-all branch', () =
     'Only the three explicit self-service update cases should be allowed');
   assert.doesNotMatch(updateRule, /!request\.resource\.data\.diff\(resource\.data\)\.affectedKeys\(\)\.hasAny/);
 });
+
+test('review writes are account-scoped, bounded and retryable only after rejection', () => {
+  const block = blockFor('reviews/{reviewId}');
+  assert.match(block, /reviewId == request\.auth\.uid/);
+  assert.match(block, /incoming\(\)\.status == 'pending'/);
+  assert.match(block, /existing\(\)\.status == 'rejected'/);
+  assert.match(block, /request\.resource\.data\.keys\(\)\.hasOnly\(\[/);
+  assert.match(block, /allow delete: if isAdmin\(\);/);
+  const service = readFileSync(new URL('../src/services/reviewsService.ts', import.meta.url), 'utf8');
+  assert.match(service, /setDoc\(reviewDoc\(payload\.userId\)/);
+  assert.match(service, /createdAt: serverTimestamp\(\)/);
+  assert.doesNotMatch(service, /addDoc\(reviewsCollection\(\)/);
+});
+
+test('user-created admin notifications use fixed identities and match an atomic profile request', () => {
+  const block = blockFor('adminNotifications/{notificationId}');
+  assert.match(block, /notificationId == 'registration_' \+ request\.auth\.uid/);
+  assert.match(block, /notificationId == 'vip_' \+ request\.auth\.uid \+ '_' \+ incoming\(\)\.selectedPlan/);
+  assert.match(block, /getAfter\(userPath\(request\.auth\.uid\)\)\.data\.membershipStatus == 'pending'/);
+  assert.match(block, /existing\(\)\.read == true/);
+  const service = readFileSync(new URL('../src/services/authService.ts', import.meta.url), 'utf8');
+  assert.match(service, /adminNotifications', `registration_\$\{firebaseUser\.uid\}`/);
+  assert.match(service, /adminNotifications', `vip_\$\{user\.id\}_\$\{plan\.id\}`/);
+});
