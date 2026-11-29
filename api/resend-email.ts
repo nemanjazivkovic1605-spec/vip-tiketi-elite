@@ -64,13 +64,26 @@ const sendJson = (response: ServerResponse, status: number, data: unknown) => {
   response.end(JSON.stringify(data));
 };
 
+class RequestBodyError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
+
+const MAX_EMAIL_REQUEST_BYTES = 16 * 1024;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 const readBody = async (request: IncomingMessage) => {
   const chunks: Uint8Array[] = [];
+  let bytes = 0;
   for await (const chunk of request) {
-    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+    const value = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+    bytes += value.byteLength;
+    if (bytes > MAX_EMAIL_REQUEST_BYTES) throw new RequestBodyError('Zahtev je prevelik.', 413);
+    chunks.push(value);
   }
   if (chunks.length === 0) return {};
-  return JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
+  const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new RequestBodyError('Neispravan zahtev.', 400);
+  return body as Record<string, unknown>;
 };
 
 const verifyIdToken = async (authorization?: string) => {
@@ -253,13 +266,13 @@ export default async function handler(request: IncomingMessage, response: Server
 
     if (type === 'verification') {
       const email = safeString(body.email);
-      if (!email) {
+      if (!EMAIL_PATTERN.test(email) || email.length > 254) {
         sendJson(response, 400, { error: 'Email is required for verification email.' });
         return;
       }
 
       const tokenData = await verifyIdToken(request.headers.authorization?.toString());
-      if (!tokenData || tokenData.email !== email) {
+      if (!tokenData || tokenData.email?.toLowerCase() !== email.toLowerCase()) {
         sendJson(response, 401, { error: 'Unauthorized verification email request.' });
         return;
       }
@@ -282,13 +295,22 @@ export default async function handler(request: IncomingMessage, response: Server
 
     if (type === 'passwordReset') {
       const email = safeString(body.email);
-      if (!email) {
+      if (!EMAIL_PATTERN.test(email) || email.length > 254) {
         sendJson(response, 400, { error: 'Email is required for password reset.' });
         return;
       }
 
       const { adminAuth } = initAdminSdk();
-      const generatedLink = await adminAuth.generatePasswordResetLink(email, buildActionCodeSettings());
+      let generatedLink: string;
+      try {
+        generatedLink = await adminAuth.generatePasswordResetLink(email, buildActionCodeSettings());
+      } catch (error) {
+        if ((error as { code?: string })?.code === 'auth/user-not-found') {
+          sendJson(response, 200, { success: true });
+          return;
+        }
+        throw error;
+      }
       const resetLink = buildAppActionLink(generatedLink);
       const payload: Record<string, unknown> = {
         from: RESEND_FROM_EMAIL,
@@ -306,7 +328,7 @@ export default async function handler(request: IncomingMessage, response: Server
       const email = safeString(body.email);
       const name = safeString(body.name);
       const planName = safeString(body.planName) || 'FREE';
-      if (!email || !name) {
+      if (!EMAIL_PATTERN.test(email) || email.length > 254 || !name || name.length > 80 || planName.length > 60) {
         sendJson(response, 400, { error: 'Email and name are required for welcome email.' });
         return;
       }
@@ -346,7 +368,8 @@ export default async function handler(request: IncomingMessage, response: Server
       const email = safeString(body.email);
       const subject = safeString(body.subject);
       const message = safeString(body.message);
-      if (!name || !email || !subject || !message) {
+      if (!name || name.length > 80 || !EMAIL_PATTERN.test(email) || email.length > 254
+        || !subject || subject.length > 160 || !message || message.length > 4000) {
         sendJson(response, 400, { error: 'All contact fields are required.' });
         return;
       }
@@ -379,6 +402,14 @@ export default async function handler(request: IncomingMessage, response: Server
 
     sendJson(response, 400, { error: 'Unsupported email type.' });
   } catch (error) {
+    if (error instanceof RequestBodyError) {
+      sendJson(response, error.status, { error: error.message });
+      return;
+    }
+    if (error instanceof SyntaxError) {
+      sendJson(response, 400, { error: 'Neispravan JSON zahtev.' });
+      return;
+    }
     const message = error instanceof Error ? error.message : 'Internal server error';
     console.error('Resend email handler error:', message);
     sendJson(response, 502, { error: 'Slanje emaila nije uspelo. Pokusajte ponovo.' });
