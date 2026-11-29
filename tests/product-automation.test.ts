@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { TicketStatus, TipPublicationStatus, type Tip } from '../src/types.ts';
 import { buildStatsSummary } from '../src/utils/publicStats.ts';
 import { calculateTicketUnitsProfit } from '../src/utils/tickets.ts';
 import { preserveProductAdminEdits } from '../src/utils/productTicketAdminEdits.ts';
 import { getTicketProductType } from '../src/utils/ticketProduct.ts';
-import { mapActiveTicketForAccess, mapTicketForPublic } from '../src/services/tickets/ticketMappers.ts';
+import { mapActiveTicketForAccess, mapSafePickForPublic, mapTicketForPublic } from '../src/services/tickets/ticketMappers.ts';
 import { buildProductTicket, productMatchKickoff, productSettlement, safeProductMarketPicks, selectProductPicks, type ProductPick } from '../server/productTickets.ts';
 import { applyProductResults, publishProductTickets, runProductPublication, runProductResults, type ProductEvidence } from '../server/productAutomation.ts';
 import { MemoryFirestore } from './helpers/memoryFirestore.ts';
@@ -42,6 +43,41 @@ test('builds existing Elite/Safe categories with correct match counts, actual od
   assert.ok(elite.matches.every(match => match.odds === 1.7 && match.analysis === ''));
   assert.equal(new Set(elite.matches.map(match => match.externalMatchId)).size, elite.matches.length);
   assert.notEqual(elite.id, safe.id);
+});
+
+test('public Safe Pick projection reveals only match data and remains readable for guests after access mapping', () => {
+  const safe = buildProductTicket('safe_pick', date, pool(), now)!;
+  const projection = mapSafePickForPublic({ ...safe, vipAnalysis: 'PRIVATE VIP TEXT', analysis: 'PRIVATE VIP TEXT' } as any);
+  assert.equal(projection.isVip, false);
+  assert.equal(projection.locked, false);
+  assert.equal(projection.analysis, '');
+  assert.equal((projection as any).vipAnalysis, undefined);
+  assert.equal((projection as any).automation, undefined);
+  assert.equal((projection.matches[0] as any).settledFor, undefined);
+  assert.equal(projection.matches[0].analysis, '');
+  assert.equal(mapActiveTicketForAccess(projection, projection, { canAccessFree: false, canAccessVip: false }).matches[0].prediction,
+    projection.matches[0].prediction);
+});
+
+test('publishes a sanitized Safe Pick projection in FREE mode and omits it in LOCKED mode', async () => {
+  const freeDb = new MemoryFirestore();
+  await publishProductTickets(freeDb as any, date, pool(), now);
+  const freeProjection = freeDb.documents.get(`publicSafePicks/auto-safe_pick-${date}`);
+  assert.ok(freeProjection);
+  assert.equal(freeProjection.isVip, false);
+  assert.equal(freeProjection.matches[0].prediction.length > 0, true);
+
+  const lockedDb = new MemoryFirestore();
+  lockedDb.documents.set('settings/site', { safePickAccess: 'LOCKED' });
+  await publishProductTickets(lockedDb as any, date, pool(), now);
+  assert.equal(lockedDb.documents.has(`publicSafePicks/auto-safe_pick-${date}`), false);
+});
+
+test('Firestore rules gate the active Safe Pick index on the persisted access mode', async () => {
+  const rules = await readFile(new URL('../firestore.rules', import.meta.url), 'utf8');
+  assert.match(rules, /match \/publicSafePicks\//);
+  assert.match(rules, /settings\/site\)\.data\.get\('safePickAccess', 'FREE'\) == 'FREE'/);
+  assert.match(rules, /allow read: if isAdmin\(\) \|\| hasVipAccess\(\) \|\|/);
 });
 
 test('selection prefers available real basic statistics and rejects missing, started, ungradable and duplicate fixtures', () => {
@@ -129,7 +165,7 @@ test('dry-run plans both products but makes zero database writes; live publicati
   const db = new MemoryFirestore();
   const dry = await publishProductTickets(db as any, date, pool(), now, true);
   assert.equal(dry.saved, 0);
-  assert.equal(dry.plannedWrites, 6);
+  assert.equal(dry.plannedWrites, 7);
   assert.equal(db.documents.size, 0);
   const published = await publishProductTickets(db as any, date, pool(), now);
   assert.equal(published.saved, 2);

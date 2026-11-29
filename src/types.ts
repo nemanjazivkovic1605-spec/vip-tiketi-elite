@@ -269,6 +269,8 @@ export interface AppSettings {
   instagramLink: string;
   viberLink: string;
   contactEmail: string;
+  dailyFreeLimit: 3 | 4 | 5;
+  safePickAccess: 'FREE' | 'LOCKED';
 }
 
 export type DailyAnalysisAccess = 'FREE' | 'VIP';

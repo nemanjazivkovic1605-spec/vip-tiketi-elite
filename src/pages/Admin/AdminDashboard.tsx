@@ -9,6 +9,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 import { mockTipsService } from '../../services/mockTips';
 import { mockSettingsService } from '../../services/mockSettings';
+import { siteSettingsService } from '../../services/siteSettingsService';
 import { importedMatchesService } from '../../services/importedMatchesService';
 import { dailyAnalysesService } from '../../services/dailyAnalysesService';
 import { getDailyAnalysisDates } from '../../utils/dailyDates';
@@ -87,7 +88,7 @@ const getSixMonthsAgo = () => {
 
 export default function AdminDashboard() {
   const navigate = useNavigate();
-  const { user, logout } = useAuth();
+  const { user, logout, isAdmin } = useAuth();
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isTipModalOpen, setIsTipModalOpen] = useState(false);
@@ -172,12 +173,25 @@ export default function AdminDashboard() {
   const [stats, setStats] = useState<GlobalStats | null>(null);
   const [settings, setSettings] = useState<AppSettings>(() => mockSettingsService.getSettings());
   const [settingsSaved, setSettingsSaved] = useState(false);
+  const [settingsSaving, setSettingsSaving] = useState(false);
+  const [settingsError, setSettingsError] = useState('');
   const [loading, setLoading] = useState(false);
   const [tipPageSize, setTipPageSize] = useState(8);
 
   const availableLeagues = useMemo(() => {
     return Array.from(new Set(availableMatches.map((match) => match.league).filter(Boolean))).sort();
   }, [availableMatches]);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    let active = true;
+    void siteSettingsService.getSettings(true).then((value) => {
+      if (active) setSettings(value);
+    }).catch((error) => {
+      if (active) setSettingsError(error instanceof Error ? error.message : 'Podešavanja nisu mogla da se učitaju iz baze.');
+    });
+    return () => { active = false; };
+  }, [isAdmin]);
 
   const filteredAvailableMatches = useMemo(() => {
     const team = matchTeamFilter.trim().toLowerCase();
@@ -1082,10 +1096,35 @@ export default function AdminDashboard() {
     }
   };
 
-  const handleSaveSettings = () => {
-    mockSettingsService.saveSettings(settings);
-    setSettingsSaved(true);
-    window.setTimeout(() => setSettingsSaved(false), 2000);
+  const handleSaveSettings = async () => {
+    setSettingsSaving(true);
+    setSettingsError('');
+    try {
+      await siteSettingsService.saveSettings(settings);
+      mockSettingsService.saveSettings(settings);
+      setSettingsSaved(true);
+      window.setTimeout(() => setSettingsSaved(false), 2000);
+    } catch (error) {
+      setSettingsError(error instanceof Error ? error.message : 'Podešavanja nisu sačuvana.');
+    } finally {
+      setSettingsSaving(false);
+    }
+  };
+
+  const handleSafePickAccessChange = async (mode: AppSettings['safePickAccess']) => {
+    setSettingsSaving(true);
+    setSettingsError('');
+    try {
+      const saved = await siteSettingsService.updateSafePickAccess(mode);
+      setSettings({ ...settings, safePickAccess: saved.safePickAccess });
+      mockSettingsService.saveSettings({ ...settings, safePickAccess: saved.safePickAccess });
+      setSettingsSaved(true);
+      window.setTimeout(() => setSettingsSaved(false), 2000);
+    } catch (error) {
+      setSettingsError(error instanceof Error ? error.message : 'Režim Safe Pick nije promenjen.');
+    } finally {
+      setSettingsSaving(false);
+    }
   };
 
   const openUsersTab = (filter: UserStatusFilter) => {
@@ -2856,11 +2895,43 @@ export default function AdminDashboard() {
                                 />
                               </label>
                             ))}
+                            <label className="block">
+                              <span className="mb-2 block text-[10px] font-black uppercase tracking-widest text-neutral-500">Broj dnevnih FREE objava</span>
+                              <select
+                                value={settings.dailyFreeLimit}
+                                onChange={(event) => setSettings({ ...settings, dailyFreeLimit: Number(event.target.value) as AppSettings['dailyFreeLimit'] })}
+                                className="w-full rounded-xl border border-white/10 bg-black/40 px-4 py-3 text-sm text-white outline-none focus:border-gold-500/50"
+                              >
+                                <option value={3}>3 objave</option>
+                                <option value={4}>4 objave</option>
+                                <option value={5}>5 objava</option>
+                              </select>
+                            </label>
+                            <div>
+                              <span className="mb-2 block text-[10px] font-black uppercase tracking-widest text-neutral-500">Safe Pick pristup</span>
+                              <div className="grid grid-cols-2 gap-2">
+                                {(['FREE', 'LOCKED'] as const).map((mode) => (
+                                  <button
+                                    key={mode}
+                                    type="button"
+                                    aria-pressed={settings.safePickAccess === mode}
+                                    disabled={settingsSaving || settings.safePickAccess === mode}
+                                    onClick={() => void handleSafePickAccessChange(mode)}
+                                    className={`rounded-xl border px-4 py-3 text-xs font-black uppercase tracking-widest transition disabled:cursor-not-allowed disabled:opacity-60 ${settings.safePickAccess === mode ? 'border-blue-400 bg-blue-400 text-black' : 'border-white/10 bg-black/40 text-neutral-400 hover:border-blue-400/40'}`}
+                                  >
+                                    {mode === 'FREE' ? 'Besplatno' : 'Zaključano'}
+                                  </button>
+                                ))}
+                              </div>
+                              <p className="mt-2 text-xs text-neutral-500">LOCKED ograničava samo aktivni Safe Pick; završeni tiketi ostaju javni u istoriji.</p>
+                            </div>
+                            {settingsError && <p role="alert" className="rounded-xl border border-red-500/25 bg-red-500/10 px-4 py-3 text-xs font-bold text-red-300">{settingsError}</p>}
                             <button
-                              onClick={handleSaveSettings}
-                              className="w-full py-3 bg-gold-500 text-black font-black uppercase tracking-widest rounded-2xl hover:bg-gold-600 transition-all"
+                              onClick={() => void handleSaveSettings()}
+                              disabled={settingsSaving}
+                              className="w-full rounded-2xl bg-gold-500 py-3 font-black uppercase tracking-widest text-black transition-all hover:bg-gold-600 disabled:cursor-wait disabled:opacity-60"
                             >
-                              {settingsSaved ? 'Sačuvano' : 'Sačuvaj podešavanja'}
+                              {settingsSaving ? 'Čuvam...' : settingsSaved ? 'Sačuvano' : 'Sačuvaj podešavanja'}
                             </button>
                           </div>
                        </div>

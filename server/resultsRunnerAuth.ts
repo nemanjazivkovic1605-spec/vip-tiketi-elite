@@ -1,5 +1,6 @@
 import { createPublicKey, verify, type JsonWebKey } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
+import { readBearerToken } from './http/bearerToken.js';
 
 const ISSUER = 'https://token.actions.githubusercontent.com';
 const REPOSITORY = 'nemanjazivkovic1605-spec/vip-tiketi-elite';
@@ -37,10 +38,12 @@ export function verifyFootballCollectorToken(token: string, keys: SigningKey[], 
 }
 
 async function isRunnerRequest(request: IncomingMessage, verifyToken: (token: string, keys: SigningKey[]) => boolean) {
-  const token = request.headers.authorization?.match(/^Bearer\s+(.+)$/)?.[1];
+  const token = readBearerToken(request.headers.authorization);
   if (!token || !token.includes('.')) return false;
   try {
-    const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
+    const segments = token.split('.');
+    if (segments.length !== 3 || segments.some(segment => !segment)) return false;
+    const payload = JSON.parse(Buffer.from(segments[1], 'base64url').toString());
     if (payload.iss !== ISSUER) return false;
     if (!cachedKeys || cachedKeys.expiresAt < Date.now()) {
       const response = await fetch(`${ISSUER}/.well-known/jwks`, { signal: AbortSignal.timeout(8000) });

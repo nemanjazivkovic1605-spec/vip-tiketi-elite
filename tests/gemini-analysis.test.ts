@@ -165,10 +165,10 @@ test('failed generations are not cached and a later manual attempt can succeed',
   assert.equal(calls, 2);
 });
 
-const callApi = async (handler: ReturnType<typeof createDailyAnalysisHandler>, body: unknown, method = 'POST') => {
+const callApi = async (handler: ReturnType<typeof createDailyAnalysisHandler>, body: unknown, method = 'POST', authorization?: string) => {
   const response = { statusCode: 200, headers: {} as Record<string, string>, body: '',
     setHeader(key: string, value: string) { this.headers[key.toLowerCase()] = value; }, end(value: string) { this.body = value; } };
-  await handler(Object.assign(Readable.from([]), { method, body, headers: {} }) as any, response as any);
+  await handler(Object.assign(Readable.from([]), { method, body, headers: authorization ? { authorization } : {} }) as any, response as any);
   return { ...response, json: JSON.parse(response.body) };
 };
 const dependencies = () => ({
@@ -191,6 +191,33 @@ test('AI API stays admin-only/manual-only and validates input before enrichment 
   }
   assert.equal(parseAnalysisRequest({ ...input, confidence: null }), null);
   assert.equal(generated, 0);
+});
+
+test('AI API bounds parsed request bodies and oversized auth tokens before calling providers', async () => {
+  let generated = 0;
+  const deps = dependencies();
+  deps.generateProtectedSportsAnalysis = async () => {
+    generated++;
+    return { analysis, source: 'gemini' as const, model: 'gemini-3-flash-preview', aiCacheHit: false };
+  };
+  const handler = createDailyAnalysisHandler(deps);
+  const largeBody = await callApi(handler, { ...input, padding: 'x'.repeat(17 * 1024) });
+  assert.equal(largeBody.statusCode, 413);
+  const streamResponse = { statusCode: 200, headers: {} as Record<string, string>, body: '',
+    setHeader(key: string, value: string) { this.headers[key.toLowerCase()] = value; }, end(value: string) { this.body = value; } };
+  const streamRequest = Object.assign(Readable.from([Buffer.alloc(16 * 1024 + 1, 65)]), { method: 'POST', headers: {} });
+  await handler(streamRequest as any, streamResponse as any);
+  assert.equal(streamResponse.statusCode, 413);
+  assert.equal(generated, 0);
+
+  const previousFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = (async () => { calls++; throw new Error('must not call Firebase'); }) as typeof fetch;
+  try {
+    const unauthorized = await callApi(createDailyAnalysisHandler(), input, 'POST', `Bearer ${'x'.repeat(16 * 1024 + 1)}`);
+    assert.equal(unauthorized.statusCode, 403);
+    assert.equal(calls, 0);
+  } finally { globalThis.fetch = previousFetch; }
 });
 
 test('AI API forwards enrichedStats, preserves result fields and returns the existing cooldown message', async () => {

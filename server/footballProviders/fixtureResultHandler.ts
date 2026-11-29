@@ -34,10 +34,24 @@ const sendJson = (response: ServerResponse, status: number, payload: unknown) =>
   response.end(JSON.stringify(payload));
 };
 
+class RequestBodyError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
+
 const readBody = async (request: ApiRequest) => {
-  if (request.body && typeof request.body === 'object') return request.body;
+  if (request.body !== undefined) {
+    const serialized = typeof request.body === 'string' ? request.body : JSON.stringify(request.body);
+    if (Buffer.byteLength(serialized || '', 'utf8') > 8 * 1024) throw new RequestBodyError('Zahtev je prevelik.', 413);
+    return typeof request.body === 'string' ? JSON.parse(request.body) as unknown : request.body;
+  }
   const chunks: Uint8Array[] = [];
-  for await (const chunk of request) chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+  let bytes = 0;
+  for await (const chunk of request) {
+    const value = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+    bytes += value.byteLength;
+    if (bytes > 8 * 1024) throw new RequestBodyError('Zahtev je prevelik.', 413);
+    chunks.push(value);
+  }
   return chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown : {};
 };
 
@@ -144,7 +158,8 @@ export function createFixtureResultHandler(dependencies = { isAdminRequest, find
       const result = await dependencies.findFixtureResult(lookup);
       sendJson(response, 200, { result });
     } catch (error) {
-      sendJson(response, 502, { error: error instanceof Error ? error.message : 'Result request failed.' });
+      const status = error instanceof RequestBodyError ? error.status : error instanceof SyntaxError ? 400 : 502;
+      sendJson(response, status, { error: error instanceof Error ? error.message : 'Result request failed.' });
     }
   };
 }

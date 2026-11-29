@@ -100,6 +100,14 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // Active Safe Pick details are public only while its site-wide mode is FREE.
+    match /publicSafePicks/{ticketId} {
+      allow read: if isAdmin() || hasVipAccess() ||
+        !exists(/databases/$(database)/documents/settings/site) ||
+        get(/databases/$(database)/documents/settings/site).data.get('safePickAccess', 'FREE') == 'FREE';
+      allow write: if isAdmin();
+    }
+
     // Public statistics source contains only settled published tickets.
     match /publicStatsTickets/{ticketId} {
       allow read: if true;
@@ -150,9 +158,9 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Full FREE daily analyses are available after email verification.
+    // This projection contains FREE daily analyses only; VIP content stays in private collections.
     match /freeDailyAnalyses/{analysisId} {
-      allow read: if hasVerifiedEmail();
+      allow read: if true;
       allow write: if isAdmin();
     }
 
@@ -239,6 +247,7 @@ service cloud.firestore {
           'updatedAt'
         ]) &&
         incoming().selectedPlan in ['silver_7', 'gold_30', 'elite_90'] &&
+        existing().membershipStatus in ['free', 'removed'] &&
         incoming().membershipStatus == 'pending' &&
         incoming().plan == 'free' &&
         incoming().vipAccess == false &&
@@ -247,48 +256,66 @@ service cloud.firestore {
         incoming().approved == false &&
         incoming().vipExpiresAt == null &&
         incoming().vip_expires_at == null
-      ) || (
-        isOwner(userId) &&
-        !request.resource.data.diff(resource.data).affectedKeys().hasAny([
-          'uid',
-          'email',
-          'emailVerified',
-          'verified',
-          'role',
-          'isAdmin',
-          'status',
-          'accountStatus',
-          'membershipStatus',
-          'vipAccess',
-          'vipApproved',
-          'vipStatus',
-          'approved',
-          'vipExpiresAt',
-          'vip_expires_at',
-          'selectedPlan',
-          'plan',
-          'planName',
-          'planDurationDays',
-          'approvedAt',
-          'approvedBy',
-          'adminNote'
-        ])
       );
       allow delete: if isAdmin();
     }
 
     // Admin notifications
     match /adminNotifications/{notificationId} {
-      allow read, update, delete: if isAdmin();
+      allow read, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        isSignedIn() &&
+        notificationId == 'vip_' + request.auth.uid + '_' + incoming().selectedPlan &&
+        existing().type == 'vip_plan_request' &&
+        existing().userEmail == request.auth.token.email &&
+        existing().read == true &&
+        request.resource.data.keys().hasOnly([
+          'type', 'userEmail', 'username', 'selectedPlan', 'createdAt', 'read',
+          'isRead', 'readAt', 'readBy'
+        ]) &&
+        incoming().type == 'vip_plan_request' &&
+        incoming().userEmail == request.auth.token.email &&
+        incoming().username is string && incoming().username.size() >= 1 && incoming().username.size() <= 80 &&
+        incoming().selectedPlan in ['silver_7', 'gold_30', 'elite_90'] &&
+        incoming().createdAt == request.time && incoming().read == false && incoming().isRead == false &&
+        incoming().readAt == null && incoming().readBy == null &&
+        hasVerifiedEmail() &&
+        get(userPath(request.auth.uid)).data.membershipStatus in ['free', 'removed'] &&
+        getAfter(userPath(request.auth.uid)).data.membershipStatus == 'pending' &&
+        getAfter(userPath(request.auth.uid)).data.selectedPlan == incoming().selectedPlan
+      );
       allow create: if isSignedIn() &&
         incoming().userEmail == request.auth.token.email &&
         incoming().read == false &&
         (
-          incoming().type == 'new_user_registration' ||
+          (
+            incoming().type == 'new_user_registration' &&
+            notificationId == 'registration_' + request.auth.uid &&
+            request.resource.data.keys().hasOnly([
+              'type', 'userEmail', 'username', 'selectedPlan', 'createdAt',
+              'read', 'isRead', 'readAt', 'readBy'
+            ]) &&
+            incoming().username is string && incoming().username.size() >= 1 && incoming().username.size() <= 80 &&
+            incoming().createdAt == request.time && incoming().isRead == false &&
+            incoming().readAt == null && incoming().readBy == null &&
+            existsAfter(userPath(request.auth.uid)) &&
+            getAfter(userPath(request.auth.uid)).data.email == request.auth.token.email
+          ) ||
           (
             incoming().type == 'vip_plan_request' &&
+            notificationId == 'vip_' + request.auth.uid + '_' + incoming().selectedPlan &&
+            request.resource.data.keys().hasOnly([
+              'type', 'userEmail', 'username', 'selectedPlan', 'createdAt',
+              'read', 'isRead', 'readAt', 'readBy'
+            ]) &&
+            incoming().username is string && incoming().username.size() >= 1 && incoming().username.size() <= 80 &&
+            incoming().createdAt == request.time && incoming().isRead == false &&
+            incoming().readAt == null && incoming().readBy == null &&
             hasVerifiedEmail() &&
-            incoming().selectedPlan in ['silver_7', 'gold_30', 'elite_90']
+            incoming().selectedPlan in ['silver_7', 'gold_30', 'elite_90'] &&
+            get(userPath(request.auth.uid)).data.membershipStatus in ['free', 'removed'] &&
+            getAfter(userPath(request.auth.uid)).data.membershipStatus == 'pending' &&
+            getAfter(userPath(request.auth.uid)).data.selectedPlan == incoming().selectedPlan
           )
         );
     }
@@ -315,8 +342,12 @@ service cloud.firestore {
     match /reviews/{reviewId} {
       allow read: if isAdmin() || resource.data.status == 'approved';
       allow create: if isSignedIn() &&
+        reviewId == request.auth.uid &&
         incoming().userId == request.auth.uid &&
+        request.resource.data.keys().hasOnly(['userId', 'name', 'rating', 'text', 'status', 'createdAt', 'approvedAt']) &&
         incoming().status == 'pending' &&
+        incoming().createdAt == request.time &&
+        incoming().approvedAt == null &&
         incoming().rating is number &&
         incoming().rating >= 1 &&
         incoming().rating <= 5 &&
@@ -326,7 +357,17 @@ service cloud.firestore {
         incoming().text is string &&
         incoming().text.size() >= 5 &&
         incoming().text.size() <= 600;
-      allow update, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        isSignedIn() && reviewId == request.auth.uid &&
+        existing().userId == request.auth.uid && existing().status == 'rejected' &&
+        request.resource.data.keys().hasOnly(['userId', 'name', 'rating', 'text', 'status', 'createdAt', 'approvedAt']) &&
+        incoming().userId == request.auth.uid && incoming().status == 'pending' &&
+        incoming().createdAt == request.time && incoming().approvedAt == null &&
+        incoming().rating is number && incoming().rating >= 1 && incoming().rating <= 5 &&
+        incoming().name is string && incoming().name.size() >= 2 && incoming().name.size() <= 80 &&
+        incoming().text is string && incoming().text.size() >= 5 && incoming().text.size() <= 600
+      );
+      allow delete: if isAdmin();
     }
 
     // Settings
@@ -337,7 +378,7 @@ service cloud.firestore {
 
     // Admins collection (optional but good practice)
     match /admins/{userId} {
-      allow read: if isSignedIn();
+      allow read: if isAdmin();
       allow write: if false; // Only manageable via console
     }
   }
