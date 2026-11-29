@@ -311,6 +311,12 @@ export default async function handler(request: IncomingMessage, response: Server
         return;
       }
 
+      const tokenData = await verifyIdToken(request.headers.authorization?.toString());
+      if (!tokenData?.email || tokenData.email.toLowerCase() !== email.toLowerCase()) {
+        sendJson(response, 401, { error: 'Unauthorized welcome email request.' });
+        return;
+      }
+
       const templateId = RESEND_TEMPLATE_WELCOME_ID;
       const payload: Record<string, unknown> = {
         from: RESEND_FROM_EMAIL,

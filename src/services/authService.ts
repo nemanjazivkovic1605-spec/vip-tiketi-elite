@@ -404,13 +404,16 @@ export const authService = {
       throw createDetailedError('Slanje verifikacionog emaila nije uspelo', error);
     }
 
-    sendWelcomeEmail({
-      email: normalizedEmail,
-      name: payload.displayName,
-      planName: activePlan.name,
-    }).catch((error) => {
-      console.error('Welcome email failed:', getFirebaseErrorDetails(error));
-    });
+    credential.user.getIdToken()
+      .then((authToken) => sendWelcomeEmail({
+        email: normalizedEmail,
+        name: payload.displayName,
+        planName: activePlan.name,
+        authToken,
+      }))
+      .catch((error) => {
+        console.error('Welcome email failed:', getFirebaseErrorDetails(error));
+      });
 
     return mapUserDoc(credential.user, payload, credential.user.uid);
   },
