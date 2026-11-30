@@ -59,7 +59,7 @@ test('public Safe Pick projection reveals only match data and remains readable f
     projection.matches[0].prediction);
 });
 
-test('publishes a sanitized Safe Pick projection in FREE mode and omits it in LOCKED mode', async () => {
+test('publishes a sanitized Safe Pick projection regardless of the saved future access mode', async () => {
   const freeDb = new MemoryFirestore();
   await publishProductTickets(freeDb as any, date, pool(), now);
   const freeProjection = freeDb.documents.get(`publicSafePicks/auto-safe_pick-${date}`);
@@ -70,14 +70,16 @@ test('publishes a sanitized Safe Pick projection in FREE mode and omits it in LO
   const lockedDb = new MemoryFirestore();
   lockedDb.documents.set('settings/site', { safePickAccess: 'LOCKED' });
   await publishProductTickets(lockedDb as any, date, pool(), now);
-  assert.equal(lockedDb.documents.has(`publicSafePicks/auto-safe_pick-${date}`), false);
+  const lockedModeProjection = lockedDb.documents.get(`publicSafePicks/auto-safe_pick-${date}`);
+  assert.ok(lockedModeProjection);
+  assert.equal(lockedModeProjection.isVip, false);
 });
 
-test('Firestore rules gate the active Safe Pick index on the persisted access mode', async () => {
+test('Firestore rules keep the Safe Pick promo public and its projection sanitized', async () => {
   const rules = await readFile(new URL('../firestore.rules', import.meta.url), 'utf8');
   assert.match(rules, /match \/publicSafePicks\//);
-  assert.match(rules, /settings\/site\)\.data\.get\('safePickAccess', 'FREE'\) == 'FREE'/);
-  assert.match(rules, /allow read: if isAdmin\(\) \|\| hasVipAccess\(\) \|\|/);
+  assert.match(rules, /match \/publicSafePicks\/\{ticketId\}\s*\{\s*allow read: if true;/);
+  assert.match(rules, /allow write: if isAdmin\(\);/);
 });
 
 test('selection prefers available real basic statistics and rejects missing, started, ungradable and duplicate fixtures', () => {

@@ -7,7 +7,7 @@ import { Timestamp } from 'firebase/firestore';
 const emulatorAvailable = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
 let environment: RulesTestEnvironment | undefined;
 
-test('Firestore emulator permits only intended public FREE content and enforces Safe Pick mode', {
+test('Firestore emulator permits public FREE and Safe Pick projections but protects VIP analysis', {
   skip: !emulatorAvailable,
 }, async () => {
   environment = await initializeTestEnvironment({
@@ -42,8 +42,8 @@ test('Firestore emulator permits only intended public FREE content and enforces 
   await environment.withSecurityRulesDisabled(async (context) => {
     await context.firestore().doc('settings/site').set({ safePickAccess: 'LOCKED' });
   });
-  await assertFails(guestDb.doc('publicSafePicks/safe-1').get());
-  await assertFails(regularDb.doc('publicSafePicks/safe-1').get());
+  await assertSucceeds(guestDb.doc('publicSafePicks/safe-1').get());
+  await assertSucceeds(regularDb.doc('publicSafePicks/safe-1').get());
   await assertSucceeds(vipDb.doc('publicSafePicks/safe-1').get());
   await assertSucceeds(vipDb.doc('dailyAnalyses/vip-1').get());
 
