@@ -100,11 +100,9 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
-    // Active Safe Pick details are public only while its site-wide mode is FREE.
+    // Safe Pick is public during the promotion; the saved mode is reserved for later activation.
     match /publicSafePicks/{ticketId} {
-      allow read: if isAdmin() || hasVipAccess() ||
-        !exists(/databases/$(database)/documents/settings/site) ||
-        get(/databases/$(database)/documents/settings/site).data.get('safePickAccess', 'FREE') == 'FREE';
+      allow read: if true;
       allow write: if isAdmin();
     }
 

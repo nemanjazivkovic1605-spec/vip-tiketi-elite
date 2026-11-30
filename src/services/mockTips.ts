@@ -395,10 +395,7 @@ const syncPublicTicket = async (tip: Tip) => {
   await setDocIfChanged(getPublicTicketDoc(normalized.id), removeUndefined(mapTicketForPublic(normalized)));
   if (getTicketProductType(normalized) === 'safe_pick'
     && [TicketStatus.PENDING, TicketStatus.POSTPONED].includes(normalized.status)) {
-    const mode = (await getDoc(doc(db, 'settings', 'site'))).data()?.safePickAccess;
-    if (mode !== 'LOCKED') {
-      await setDocIfChanged(doc(db, PUBLIC_SAFE_PICKS_COLLECTION, normalized.id), removeUndefined(mapSafePickForPublic(normalized)));
-    } else await deleteDocIfExists(doc(db, PUBLIC_SAFE_PICKS_COLLECTION, normalized.id));
+    await setDocIfChanged(doc(db, PUBLIC_SAFE_PICKS_COLLECTION, normalized.id), removeUndefined(mapSafePickForPublic(normalized)));
   } else {
     await deleteDocIfExists(doc(db, PUBLIC_SAFE_PICKS_COLLECTION, normalized.id));
   }
