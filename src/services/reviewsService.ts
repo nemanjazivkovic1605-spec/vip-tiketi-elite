@@ -1,5 +1,4 @@
 import {
-  addDoc,
   collection,
   deleteDoc,
   doc,
@@ -7,6 +6,8 @@ import {
   limit,
   orderBy,
   query,
+  serverTimestamp,
+  setDoc,
   updateDoc,
   where,
   type DocumentData,
@@ -172,13 +173,13 @@ export const reviewsService = {
   },
 
   submitReview: async (payload: { userId: string; name: string; rating: number; text: string }): Promise<void> => {
-    await addDoc(reviewsCollection(), {
+    await setDoc(reviewDoc(payload.userId), {
       userId: payload.userId,
       name: payload.name.trim(),
       rating: Math.min(5, Math.max(1, Number(payload.rating) || 5)),
       text: payload.text.trim(),
       status: 'pending',
-      createdAt: new Date().toISOString(),
+      createdAt: serverTimestamp(),
       approvedAt: null,
     });
   },

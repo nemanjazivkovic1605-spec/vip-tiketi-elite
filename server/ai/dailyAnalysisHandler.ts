@@ -1,11 +1,15 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import firebaseConfig from '../../firebase-applet-config.json' with { type: 'json' };
+import { readBearerToken } from '../http/bearerToken.js';
 import { getConfiguredSportsProviderIds, getEnrichedMatchStats, type EnrichedMatchStats } from '../../src/services/sportsData/sportsDataProvider.js';
 import { type AnalysisRequest } from './analysisPrompts.js';
 import { GeminiAnalysisError, generateProtectedSportsAnalysis } from './geminiAnalysis.js';
 
 type ApiRequest = IncomingMessage & { body?: unknown };
 type AuthenticatedUser = { uid: string; email: string; emailVerified: boolean };
+class RequestBodyError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
 const TRUSTED_ADMIN_EMAILS = new Set(['nemanjazivkovic1605@gmail.com']);
 const normalizeText = (value: unknown) => typeof value === 'string' ? value.trim() : '';
 
@@ -39,9 +43,19 @@ export const getEnrichmentMessage = (providers: string[], stats: EnrichedMatchSt
 };
 
 const readBody = async (request: ApiRequest) => {
-  if (request.body && typeof request.body === 'object') return request.body;
+  if (request.body !== undefined) {
+    const serialized = typeof request.body === 'string' ? request.body : JSON.stringify(request.body);
+    if (Buffer.byteLength(serialized || '', 'utf8') > 16 * 1024) throw new RequestBodyError('Zahtev je prevelik.', 413);
+    return typeof request.body === 'string' ? JSON.parse(request.body) as unknown : request.body;
+  }
   const chunks: Uint8Array[] = [];
-  for await (const chunk of request) chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
+  let bytes = 0;
+  for await (const chunk of request) {
+    const value = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
+    bytes += value.byteLength;
+    if (bytes > 16 * 1024) throw new RequestBodyError('Zahtev je prevelik.', 413);
+    chunks.push(value);
+  }
   return chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown : {};
 };
 
@@ -53,7 +67,7 @@ const sendJson = (response: ServerResponse, status: number, data: unknown) => {
 };
 
 const verifyFirebaseUser = async (authorization?: string): Promise<AuthenticatedUser | null> => {
-  const token = authorization?.startsWith('Bearer ') ? authorization.slice(7).trim() : '';
+  const token = readBearerToken(authorization);
   if (!token) return null;
   const authResponse = await fetch(
     `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebaseConfig.apiKey)}`,
@@ -91,7 +105,11 @@ export function createDailyAnalysisHandler(dependencies = {
       if (!user) { sendJson(response, 403, { error: 'Admin authorization required.' }); return; }
       let body: unknown;
       try { body = await readBody(request); }
-      catch { sendJson(response, 400, { error: 'Neispravan JSON zahtev.' }); return; }
+      catch (error) {
+        sendJson(response, error instanceof RequestBodyError ? error.status : 400,
+          { error: error instanceof RequestBodyError ? error.message : 'Neispravan JSON zahtev.' });
+        return;
+      }
       const input = parseAnalysisRequest(body);
       if (!input) { sendJson(response, 400, { error: 'Unesite meč, tip, kvotu i confidence pre generisanja analize.' }); return; }
       if (!input.manualRequest) { sendJson(response, 400, { error: 'AI analiza se generiše samo ručnom admin akcijom.' }); return; }

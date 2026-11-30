@@ -63,8 +63,8 @@ export const resendEmailService = {
     await sendResendRequest({ type: 'passwordReset', email });
   },
 
-  sendWelcomeEmail: async ({ email, name, planName }: { email: string; name: string; planName?: string }) => {
-    await sendResendRequest({ type: 'welcome', email, name, planName });
+  sendWelcomeEmail: async ({ email, name, planName }: { email: string; name: string; planName?: string }, authToken: string) => {
+    await sendResendRequest({ type: 'welcome', email, name, planName }, authToken);
   },
 
   sendContactMessage: async (payload: ResendContactPayload) => {
