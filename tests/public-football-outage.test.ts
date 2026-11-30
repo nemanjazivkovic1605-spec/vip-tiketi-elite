@@ -4,7 +4,7 @@ import { buildLocalOpenFootballFallback } from '../server/publicFootball/localOp
 import { publicSnapshotCache } from '../server/publicFootball/store.ts';
 import { createPublicFootballHandler } from '../server/publicFootball/http.ts';
 
-test('database outage serves real fallback data without exposing diagnostics to visitors', async () => {
+test('database outage serves a labelled real fallback to HTML, API, and sitemap routes', async () => {
   const fallback = buildLocalOpenFootballFallback();
   const finishedCount = fallback.matches.filter((match) => match.status === 'finished').length;
   let attempts = 0;
@@ -21,15 +21,15 @@ test('database outage serves real fallback data without exposing diagnostics to 
 
   const html = await call('/api/public-football?page=overview');
   assert.equal(html.statusCode, 200);
-  assert.equal(html.headers['X-Data-Freshness'], undefined);
-  assert.doesNotMatch(html.body, /Prikaz poslednjih sačuvanih podataka|Poslednji izvorni podatak|Baza analitike je trenutno nedostupna/);
+  assert.equal(html.headers['X-Data-Freshness'], 'stale');
+  assert.match(html.body, /Prikaz poslednjih sačuvanih podataka/);
+  assert.match(html.body, /2026/);
   assert(!html.body.includes('database secret'));
 
   const api = await call('/api/public-football?action=overview');
   assert.equal(api.statusCode, 200);
   assert.equal(JSON.parse(api.body).aggregate.finished, finishedCount);
-  assert.equal(api.headers['X-Data-Freshness'], undefined);
-  assert.equal(JSON.parse(api.body).dataStale, undefined);
+  assert.equal(api.headers['X-Data-Freshness'], 'stale');
 
   const sitemap = await call('/api/public-football?page=sitemap');
   assert.equal(sitemap.statusCode, 200);

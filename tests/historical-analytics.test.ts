@@ -51,10 +51,6 @@ test('CSV/JSON manual import validates rights, quoted fields, league, season, du
   assert.equal(dataset([{ ...raw(), league: 'Premier League' }]).validRows, 0);
   assert.throws(() => manualHistoricalDataset({ ...options([]), content: '{' }));
 });
-test('manual CSV import rejects prototype-related object keys in headers', () => {
-  const csv = 'id,date,time,homeTeam,awayTeam,htHome,htAway,ftHome,ftAway,status,__proto__\n1,2026-01-01,15:00,Home,Away,0,0,1,0,finished,payload';
-  assert.throws(() => manualHistoricalDataset({ ...options([]), content: csv, format: 'csv' }), /rezervisano zaglavlje/);
-});
 test('dry-run never mutates SQL and requires confirmed fingerprint before bounded write', async () => {
   const db = await memory();
   try {

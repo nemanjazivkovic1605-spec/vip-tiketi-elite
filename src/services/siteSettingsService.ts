@@ -41,14 +41,12 @@ export const siteSettingsService = {
     const operations = new Map<string, Tip | null>();
     existingPublic.docs.forEach((snapshot) => operations.set(snapshot.id, null));
 
-    if (value.safePickAccess === 'FREE') {
-      for (const snapshot of nearbyTickets.docs) {
-        const tip = { ...snapshot.data(), id: snapshot.id } as Tip;
-        if (getTicketProductType(tip) !== 'safe_pick'
-          || tip.publicationStatus !== TipPublicationStatus.PUBLISHED
-          || ![TicketStatus.PENDING, TicketStatus.POSTPONED].includes(tip.status)) continue;
-        operations.set(snapshot.id, mapSafePickForPublic(tip));
-      }
+    for (const snapshot of nearbyTickets.docs) {
+      const tip = { ...snapshot.data(), id: snapshot.id } as Tip;
+      if (getTicketProductType(tip) !== 'safe_pick'
+        || tip.publicationStatus !== TipPublicationStatus.PUBLISHED
+        || ![TicketStatus.PENDING, TicketStatus.POSTPONED].includes(tip.status)) continue;
+      operations.set(snapshot.id, mapSafePickForPublic(tip));
     }
 
     if (operations.size + 1 > 450) {

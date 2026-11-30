@@ -147,28 +147,27 @@ test('VIP slots reject prices below 1.20 and prefer different available market c
 
 test('publishes consistent private, FREE and locked public projections atomically', async () => {
   const db = new MemoryFirestore();
-  const result = await publishDailyCandidates(db as any, '2099-11-10', Array.from({ length: 6 }, (_, index) => candidate(index + 1)), now);
-  assert.equal(result.saved, 5);
-  const freeAnalysis = [...db.documents].find(([path]) => path.startsWith('freeDailyAnalyses/'))?.[1];
-  assert.equal(freeAnalysis.access, 'FREE');
-  assert.equal(freeAnalysis.vipAnalysis, undefined);
-  assert.equal(freeAnalysis.publishedAt, now.toISOString());
-  const vipId = [...db.documents].find(([path]) => path.startsWith('publicDailyAnalyses/'))?.[0].split('/')[1];
-  const vip = db.documents.get(`publicDailyAnalyses/${vipId}`);
+  const result = await publishDailyCandidates(db as any, '2099-11-10', [candidate(1), candidate(2), candidate(3)], now);
+  assert.equal(result.saved, 3);
+  const free = db.documents.get('freeDailyAnalyses/api-football-1');
+  assert.equal(free.access, 'FREE');
+  assert.equal(free.vipAnalysis, undefined);
+  assert.equal(free.publishedAt, now.toISOString());
+  const vip = db.documents.get('publicDailyAnalyses/api-football-2');
   assert.deepEqual(Object.keys(vip).sort(), ['date', 'id', 'league', 'locked', 'sport', 'status', 'time', 'type']);
-  const publicTicket = db.documents.get(`publicTickets/daily-${vipId}`);
+  const publicTicket = db.documents.get('publicTickets/daily-api-football-2');
   assert.equal(publicTicket.locked, true);
   assert.equal(publicTicket.matches[0].prediction, '');
   assert.equal(publicTicket.analysis, '');
-  assert.notEqual(db.documents.get(`tickets/daily-${vipId}`).matches[0].prediction, '');
+  assert.equal(db.documents.get('tickets/daily-api-football-2').matches[0].prediction, '1X');
 });
 
 test('overlapping executions do not duplicate or replace existing published picks', async () => {
   const db = new MemoryFirestore();
   const values = [candidate(1), candidate(2), candidate(3), candidate(4)];
   const runs = await Promise.all([publishDailyCandidates(db as any, '2099-11-10', values, now), publishDailyCandidates(db as any, '2099-11-10', values, now)]);
-  assert.equal(runs.reduce((sum, run) => sum + run.saved, 0), 4);
-  assert.equal([...db.documents.keys()].filter((key) => key.startsWith('dailyAnalyses/')).length, 4);
+  assert.equal(runs.reduce((sum, run) => sum + run.saved, 0), 3);
+  assert.equal([...db.documents.keys()].filter((key) => key.startsWith('dailyAnalyses/')).length, 3);
 });
 
 test('manual edits, hiding and admin deletion survive the next automatic run', async () => {
@@ -202,11 +201,7 @@ test('skips a delayed publication after kickoff instead of backdating it', async
 });
 
 test('manual picks consume the daily slots too', () => {
-  assert.deepEqual(publicationSlots([{ id: 'manual', access: 'FREE' }]), ['FREE', 'FREE', 'VIP', 'VIP']);
-  assert.deepEqual(publicationSlots([], 4), ['FREE', 'FREE', 'FREE', 'FREE', 'VIP', 'VIP']);
-  assert.deepEqual(publicationSlots([
-    { id: 'manual-1', access: 'FREE' }, { id: 'manual-2', access: 'FREE' },
-  ], 3), ['FREE', 'VIP', 'VIP']);
+  assert.deepEqual(publicationSlots([{ id: 'manual', access: 'FREE' }]), ['VIP', 'VIP']);
 });
 
 test('settles from the latest edited prediction and strips VIP text from public history', async () => {

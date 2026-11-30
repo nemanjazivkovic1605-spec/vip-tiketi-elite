@@ -6,14 +6,12 @@ const PUBLIC_CONTACT_EMAIL = 'support@eliteviptips.com';
 const normalizeContactEmail = (email: string) =>
   email === `support@${'elite'}tips.com` ? PUBLIC_CONTACT_EMAIL : email;
 
-export const DEFAULT_SETTINGS: AppSettings = {
+const DEFAULT_SETTINGS: AppSettings = {
   telegramLink: 'https://t.me/elitetips',
   whatsappLink: 'https://wa.me/381600000000',
   instagramLink: 'https://instagram.com/elitetips',
   viberLink: 'viber://chat?number=%2B381600000000',
   contactEmail: PUBLIC_CONTACT_EMAIL,
-  dailyFreeLimit: 3,
-  safePickAccess: 'FREE',
 };
 
 const readSettings = (): AppSettings => {

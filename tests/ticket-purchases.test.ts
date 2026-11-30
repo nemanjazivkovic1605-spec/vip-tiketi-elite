@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Readable } from 'node:stream';
 import { MemoryFirestore } from './helpers/memoryFirestore.ts';
 import { TicketStatus, TipPublicationStatus, type Tip } from '../src/types.ts';
 import { mapActiveTicketForAccess, mapTicketForPublic } from '../src/services/tickets/ticketMappers.ts';
@@ -187,38 +186,6 @@ test('HTTP route rejects missing authorization, unsupported methods and forged u
   assert.equal((await callHandler(handler, 'GET', '/api/ticket-purchases?mode=admin')).statusCode, 403);
   assert.equal((await callHandler(handler, 'POST', '/api/ticket-purchases', { action: 'approve', purchaseId: ticketPurchaseId(buyer.uid, ticket.id), paymentVerified: true })).statusCode, 403);
   assert.equal([...db.documents.keys()].filter(path => path.startsWith('ticketPurchases/')).length, 0);
-});
-
-test('malformed guest links are rejected before reading request bodies or opening Firestore', async () => {
-  let bodyRead = false, dbOpened = false;
-  const handler = createTicketPurchasesHandler({ getDb: () => { dbOpened = true; return new MemoryFirestore() as any; }, identify: async () => buyer });
-  const request = {
-    method: 'POST', url: '/api/ticket-purchases', headers: { authorization: `Guest ${'x'.repeat(100_000)}` },
-    get body() { bodyRead = true; return { action: 'guest-read', ticketId: 'private' }; },
-  };
-  const response = { statusCode: 200, headers: {} as Record<string, string>, body: '',
-    setHeader(key: string, value: string) { this.headers[key.toLowerCase()] = value; }, end(value: string) { this.body = value; } };
-  await handler(request as any, response as any);
-  assert.equal(response.statusCode, 401);
-  assert.equal(bodyRead, false);
-  assert.equal(dbOpened, false);
-});
-
-test('oversized streamed checkout bodies are rejected before authentication or database access', async () => {
-  let identifyCalls = 0, dbOpened = false;
-  const handler = createTicketPurchasesHandler({
-    getDb: () => { dbOpened = true; return new MemoryFirestore() as any; },
-    identify: async () => { identifyCalls++; return buyer; },
-  });
-  const request = Object.assign(Readable.from([Buffer.alloc(4097, 0x20)]), {
-    method: 'POST', url: '/api/ticket-purchases', headers: { authorization: 'Bearer synthetic-token' },
-  });
-  const response = { statusCode: 200, body: '', headers: {} as Record<string, string>,
-    setHeader(key: string, value: string) { this.headers[key.toLowerCase()] = value; }, end(value: string) { this.body = value; } };
-  await handler(request as any, response as any);
-  assert.equal(response.statusCode, 413);
-  assert.equal(identifyCalls, 0);
-  assert.equal(dbOpened, false);
 });
 
 test('HTTP checkout request and admin approval expose only the owner ticket and use private no-store responses', async () => {

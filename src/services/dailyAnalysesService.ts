@@ -232,7 +232,7 @@ const readManualForDate = async (date: string) => {
 };
 
 const publicManualForDate = (items: DailyAnalysisItem[], date: string) =>
-  sortAnalyses(items.filter((item) => item.date === date && item.enabled && !item.hidden && isVisibleInDailyFeed(item))).slice(0, 8);
+  sortAnalyses(items.filter((item) => item.date === date && item.enabled && !item.hidden && isVisibleInDailyFeed(item))).slice(0, 5);
 
 const readIndexForDate = async (collectionName: string, date: string) => {
   const cacheKey = getDailyIndexCacheKey(collectionName, date);
@@ -241,22 +241,7 @@ const readIndexForDate = async (collectionName: string, date: string) => {
     const snapshot = await getDocs(query(collection(db, collectionName), where('date', '==', date)));
     return snapshot.docs.map((analysisDoc) => {
       const data = analysisDoc.data();
-      if (data.locked === true) return {
-        id: analysisDoc.id, source: 'manual', sport: data.sport === 'basketball' ? 'basketball' : 'football',
-        league: typeof data.league === 'string' ? data.league : '', date: String(data.date || date),
-        time: String(data.time || '12:00'), type: 'VIP', access: 'VIP', status: data.status || 'ACTIVE', locked: true,
-      } as DailyAnalysisItem;
-      if (collectionName === FREE_COLLECTION) {
-        if (data.access === 'VIP') return {
-          id: analysisDoc.id, source: 'manual', sport: data.sport === 'basketball' ? 'basketball' : 'football',
-          league: typeof data.league === 'string' ? data.league : '', date: String(data.date || date),
-          time: String(data.time || '12:00'), type: 'VIP', access: 'VIP', status: data.status || 'ACTIVE', locked: true,
-        } as DailyAnalysisItem;
-        const freeText = typeof data.freeAnalysis === 'string' ? data.freeAnalysis
-          : getNormalizedStoredAnalysis(data);
-        return normalizeManual({ ...data, type: 'FREE', access: 'FREE', analysis: freeText, reasoning: freeText,
-          freeAnalysis: freeText, vipAnalysis: '' }, analysisDoc.id);
-      }
+      if (data.locked === true) return data as DailyAnalysisItem;
       const analysisText = getNormalizedStoredAnalysis(data);
       const access = data.access === 'VIP' ? 'VIP' : 'FREE';
       return {
@@ -271,7 +256,7 @@ const readIndexForDate = async (collectionName: string, date: string) => {
 };
 
 const publicIndexForDate = (items: DailyAnalysisItem[], date: string) =>
-  sortAnalyses(items.filter((item) => item.date === date && isVisibleInDailyFeed(item))).slice(0, 8);
+  sortAnalyses(items.filter((item) => item.date === date && isVisibleInDailyFeed(item))).slice(0, 5);
 
 const removeUndefined = <T>(value: T): T => {
   if (Array.isArray(value)) return value.map((item) => removeUndefined(item)) as T;
@@ -430,8 +415,10 @@ export const dailyAnalysesService = {
       }
 
       const lockedVip = publicIndexForDate(await readIndexForDate(PUBLIC_COLLECTION, date), date);
+      if (!access.canAccessFree) return lockedVip;
+
       const freeItems = publicIndexForDate(await readIndexForDate(FREE_COLLECTION, date), date);
-      return sortAnalyses([...freeItems, ...lockedVip]).slice(0, 8);
+      return sortAnalyses([...freeItems, ...lockedVip]).slice(0, 5);
     } catch (error) {
       console.error('Daily analyses public read failed:', error);
       return [];

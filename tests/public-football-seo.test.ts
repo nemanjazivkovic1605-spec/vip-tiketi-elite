@@ -200,13 +200,6 @@ test('path-derived entity routes cannot be changed into another page by query ac
 
 test('existing SPA pages keep routes, private noindex rules and nine serverless functions', () => {
   const config = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'));
-  const securityHeaders = config.headers.find((rule: any) => rule.source === '/(.*)')?.headers || [];
-  assert.deepEqual(Object.fromEntries(securityHeaders.map((header: any) => [header.key, header.value])), {
-    'X-Content-Type-Options': 'nosniff',
-    'Referrer-Policy': 'strict-origin-when-cross-origin',
-    'X-Frame-Options': 'DENY',
-    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
-  });
   const fallback = config.rewrites.findIndex((rule: any) => rule.destination.includes('page=not-found'));
   assert.ok(config.rewrites.findIndex((rule: any) => rule.source === '/statistika/:slug') < fallback);
   assert.equal(siteMetadata('/').noindex, false);

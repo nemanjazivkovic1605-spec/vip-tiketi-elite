@@ -548,7 +548,7 @@ export default function DailyTips() {
 
   const activeDate = tabs.find((tab) => tab.key === activeTab)?.date || tabs[0].date;
   const activeItems = itemsByDate[activeDate] || [];
-  const hasDailyAccess = true;
+  const hasDailyAccess = isAdmin || canAccessFree || canAccessVip;
 
   return (
     <div className="min-h-screen bg-neutral-950 px-4 py-8 text-neutral-100 md:px-6 md:py-10">

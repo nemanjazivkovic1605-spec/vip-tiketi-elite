@@ -77,9 +77,6 @@ export function parseTipCsv(input: Buffer, asOf: string): ParsedTipFile {
   records = parse(text, { bom: true, delimiter, skip_empty_lines: true, max_record_size: 65536,
     columns: (headers: string[]) => {
       const normalized = headers.map(header => aliases[clean(header)] || header.trim());
-      if (normalized.some(header => ['__proto__', 'prototype', 'constructor'].includes(header.toLowerCase()))) {
-        throw new Error('CSV sadrzi rezervisano zaglavlje.');
-      }
       if (new Set(normalized).size !== normalized.length || IMPORT_COLUMNS.some(column => !normalized.includes(column))) throw new Error('CSV nema sve obavezne kolone ili ima duple nazive kolona.');
       return normalized;
     },

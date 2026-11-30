@@ -1,14 +1,16 @@
 import type { IncomingMessage,ServerResponse } from 'node:http';
-import { publicSnapshotCache,type PublicSnapshotRead } from './store.js';
+import { publicSnapshotCache,publicSnapshotVersion,type PublicSnapshotRead } from './store.js';
 import { loadPublicSnapshot } from './databaseRouter.js';
 import { buildPublicFootballPage,parseFinderFilters } from './model.js';
 import { renderPublicFootball,renderPublicError } from './view.js';
 import type { PublicSnapshot,PublicFootballPageData } from '../../src/types/publicFootball.js';
 import { createHash } from 'node:crypto';
+import { publicFootballReadConfig } from '../runtimeEnvironment.js';
 import { leaguePath,matchPath,pairPath,publicSlug } from './paths.js';
 import { publicFootballRoute } from './routes.js';
 import { buildLocalOpenFootballFallback } from './localOpenFootballFallback.js';
 import { publicFootballSitemap,publicSitemapIndex } from './sitemaps.js';
+import { COLLECTOR_MAX_RESULT_AGE_DAYS } from './collector.js';
 export { publicFootballSitemap } from './sitemaps.js';
 
 const snapshot=publicSnapshotCache(loadPublicSnapshot,60*60_000,30_000,buildLocalOpenFootballFallback());
@@ -46,7 +48,20 @@ export const createPublicFootballHandler=(load:()=>Promise<PublicSnapshot|Public
     const isReadResult=(value:PublicSnapshot|PublicSnapshotRead):value is PublicSnapshotRead=>'snapshot'in value&&'stale'in value;
     const freshness=isReadResult(loaded)?loaded:null;
     const value=freshness?freshness.snapshot:loaded as PublicSnapshot;
+    const sourceUpdatedAt=value.lastUpdatedAt?Date.parse(value.lastUpdatedAt):NaN;
+    const sourceFresh=Number.isFinite(sourceUpdatedAt)&&sourceUpdatedAt<=now.getTime()+5*60_000
+      &&now.getTime()-sourceUpdatedAt<=COLLECTOR_MAX_RESULT_AGE_DAYS*86_400_000;
+    const staleReason=freshness?.stale?'database':sourceFresh?undefined:'source';
+    const dataStale=Boolean(staleReason);
     response.setHeader('Cache-Control','public, max-age=0, s-maxage=3600, stale-while-revalidate=86400, stale-if-error=604800');
+    response.setHeader('X-Data-Freshness',dataStale?'stale':'fresh');
+    response.setHeader('X-Data-Stale-Reason',staleReason||'none');
+    response.setHeader('X-Data-Provider',freshness?.stale?'last-good-fallback':publicFootballReadConfig().provider);
+    response.setHeader('X-Snapshot-Version',publicSnapshotVersion(value));
+    response.setHeader('X-Snapshot-Records',String(value.matches.length));
+    response.setHeader('X-Snapshot-Loaded-At',value.loadedAt);
+    if(value.lastUpdatedAt)response.setHeader('X-Snapshot-Source-Updated-At',value.lastUpdatedAt);
+    if(dataStale)response.setHeader('Warning','110 - "Response contains stale public football data"');
     if(action==='sitemap'){
       const segment=url.searchParams.get('segment');
       const xml=segment?publicFootballSitemap(value,now,segment):publicSitemapIndex(value);
@@ -63,7 +78,7 @@ export const createPublicFootballHandler=(load:()=>Promise<PublicSnapshot|Public
       return match?redirect(matchPath(match)):error(404,'Utakmica nije pronađena u javnom pregledu.');
     }
     let data:PublicFootballPageData;
-    try{data=buildPublicFootballPage(value,action as PublicFootballPageData['page'],url.searchParams,now);}catch(value){return error(400,(value as Error).message);}
+    try{data=buildPublicFootballPage(value,action as PublicFootballPageData['page'],url.searchParams,now);data.dataStale=dataStale;data.dataStaleReason=staleReason;data.dataSnapshotAt=value.loadedAt;}catch(value){return error(400,(value as Error).message);}
     if(action==='league'&&!data.league||action==='match'&&!data.match||action==='team'&&!data.team||action==='pair'&&!data.pair)return error(404,'Za ovaj izbor nema javno dostupnih podataka.');
     if(html&&data.pair&&route&&url.pathname!==pairPath(data.pair.first,data.pair.second))return redirect(pairPath(data.pair.first,data.pair.second));
     if(html){
@@ -71,13 +86,7 @@ export const createPublicFootballHandler=(load:()=>Promise<PublicSnapshot|Public
       return sendCached(200,renderPublicFootball(data,url.searchParams),'text/html; charset=utf-8');
     }
     response.setHeader('X-Robots-Tag','noindex');
-    const publicData=JSON.parse(JSON.stringify(data)) as Record<string,any>;
-    for(const key of ['lastUpdatedAt','truncated','dataSnapshotAt','dataStale','dataStaleReason','unavailableLeagues','coverageWarnings'])delete publicData[key];
-    const stripCheckTimestamp=(match:Record<string,any>)=>{if(match)delete match.checkedAt;};
-    stripCheckTimestamp(publicData.match);
-    for(const row of publicData.rows||[]){delete row.missing;stripCheckTimestamp(row.match);}
-    for(const match of [...(publicData.results||[]),...(publicData.h2h||[])])stripCheckTimestamp(match);
-    return sendCached(200,JSON.stringify(publicData),'application/json; charset=utf-8');
+    return sendCached(200,JSON.stringify(data),'application/json; charset=utf-8');
   }catch{return error(503,'Javni fudbalski podaci trenutno nisu dostupni. Pokušajte ponovo kasnije.');}
 };
 export default createPublicFootballHandler();

@@ -1,9 +1,8 @@
 import type { IncomingMessage } from 'node:http';
 import fallback from '../firebase-applet-config.json' with { type: 'json' };
-import { readBearerToken } from './http/bearerToken.js';
 
 export async function isAdminRequest(request: IncomingMessage) {
-  const token = readBearerToken(request.headers.authorization);
+  const token = request.headers.authorization?.match(/^Bearer\s+(.+)$/)?.[1];
   if (!token) return false;
   try {
     const webKey = process.env.VITE_FIREBASE_API_KEY || fallback.apiKey;

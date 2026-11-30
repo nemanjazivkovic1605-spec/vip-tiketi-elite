@@ -275,12 +275,12 @@ export default function Home() {
           <DailyPickCard
             title="Safe pick"
             description="Stabilniji predlog sa fokusom na veću prolaznost."
-            price="10€"
+            price="PROMO BESPLATNO"
             tone="safe"
             badge="Popularno"
             features={['Dubl: 2 utakmice', 'Kvota 1.50–3.00', 'Fokus na prolaznost']}
-            buttonLabel="Kupi pick"
-            target={getCheckoutPath('safe-pick-day')}
+            buttonLabel="Pogledaj Safe Pick"
+            target="/tickets?active=1&category=safe_pick"
             sectionId="safe-pick"
           />
           <aside className="grid content-center gap-6 rounded-xl border border-white/10 bg-black/55 p-5">

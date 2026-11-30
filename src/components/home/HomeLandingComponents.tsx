@@ -38,7 +38,7 @@ export function TopNoticeBar({
   const latestMonthLabel = latestMonthKey ? formatHistoryMonth(latestMonthKey) : '';
   const offerItems = [
     { label: 'ELITE TIKET', value: '15€ • Kvota 2.50+', target: '/#elite-ticket' },
-    { label: 'SAFE PICK', value: '10€ • Kvota 1.50–3.00', target: '/#safe-pick' },
+    { label: 'SAFE PICK', value: 'PROMO BESPLATNO • Kvota 1.50–3.00', target: '/#safe-pick' },
     { label: 'SILVER 7 DANA', value: '15€', target: '/#pricing' },
     { label: 'GOLD 30 DANA', value: '40€', target: '/#pricing' },
     { label: 'ELITE 90 DANA', value: '100€', target: '/#pricing' },
@@ -63,7 +63,7 @@ export function TopNoticeBar({
             className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap px-4 py-2.5 text-[10px] font-black uppercase tracking-wider text-neutral-300 transition-colors hover:text-gold-300 md:px-5 md:text-[11px]"
           >
             <span>{item.label}</span>
-            <strong className="text-gold-400">{item.value}</strong>
+            <strong className={item.label === 'SAFE PICK' ? 'text-green-400' : 'text-gold-400'}>{item.value}</strong>
           </Link>
           <span className="text-gold-500" aria-hidden="true">•</span>
         </React.Fragment>
@@ -161,7 +161,7 @@ export function DailyPickCard({
           ))}
         </ul>
         <div className="mt-5 flex items-stretch">
-          <div className={`flex items-center rounded-l-lg border px-4 font-display text-2xl font-black ${isVip ? 'border-gold-300/80 bg-gold-700 text-white' : 'border-cyan-300/70 bg-blue-700 text-white'}`}>
+          <div className={`flex items-center rounded-l-lg border px-4 font-display font-black ${isVip ? 'text-2xl border-gold-300/80 bg-gold-700 text-white' : 'text-sm border-green-400/70 bg-green-950 text-green-400 sm:text-base'}`}>
             {price}
           </div>
           <Link
@@ -172,7 +172,7 @@ export function DailyPickCard({
                 : 'bg-blue-500 text-white shadow-[0_0_24px_rgba(37,99,235,0.42)] hover:bg-blue-400 hover:shadow-[0_0_34px_rgba(37,99,235,0.58)]'
             }`}
           >
-            <ShoppingCart size={16} /> {buttonLabel}
+            {isVip ? <ShoppingCart size={16} /> : <ArrowRight size={16} />} {buttonLabel}
           </Link>
         </div>
       </div>

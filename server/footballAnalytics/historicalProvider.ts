@@ -224,19 +224,7 @@ export function manualHistoricalDataset(options: HistoricalImportOptions): Histo
   if (Buffer.byteLength(options.content, 'utf8') > 2_000_000) throw new Error('Fajl može imati najviše 2 MB.');
   const sourceUrl = options.sourceUrl || '';
   if (sourceUrl && !/^https:\/\//.test(sourceUrl)) throw new Error('Izvor mora biti HTTPS URL.');
-  const rows = options.format === 'json' ? JSON.parse(options.content) : parse(options.content, {
-    columns: (headers: string[]) => {
-      if (headers.some(header => ['__proto__', 'prototype', 'constructor'].includes(header.toLowerCase()))) {
-        throw new Error('CSV sadrzi rezervisano zaglavlje.');
-      }
-      return headers;
-    },
-    group_columns_by_name: false,
-    bom: true,
-    skip_empty_lines: true,
-    trim: true,
-    max_record_size: 20000,
-  });
+  const rows = options.format === 'json' ? JSON.parse(options.content) : parse(options.content, { columns: true, bom: true, skip_empty_lines: true, trim: true, max_record_size: 20000 });
   const list = Array.isArray(rows) ? rows : rows.matches;
   if (!Array.isArray(list)) throw new Error('JSON mora sadržati listu utakmica ili matches niz.');
   return inspectDataset(list, raw => {

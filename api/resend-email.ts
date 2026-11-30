@@ -3,7 +3,6 @@ import { Resend } from 'resend';
 import { initializeApp, cert, type App } from 'firebase-admin/app';
 import { getAuth as getAdminAuth, type Auth as AdminAuth } from 'firebase-admin/auth';
 import { sendCheckedEmail, escapeEmailHtml } from '../server/emailDelivery.js';
-import { readBearerToken } from '../server/http/bearerToken.js';
 
 const getEnvValue = (key: string, fallback = '') =>
   typeof process.env[key] === 'string' && process.env[key]?.trim()
@@ -65,30 +64,17 @@ const sendJson = (response: ServerResponse, status: number, data: unknown) => {
   response.end(JSON.stringify(data));
 };
 
-class RequestBodyError extends Error {
-  constructor(message: string, readonly status: number) { super(message); }
-}
-
-const MAX_EMAIL_REQUEST_BYTES = 16 * 1024;
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 const readBody = async (request: IncomingMessage) => {
   const chunks: Uint8Array[] = [];
-  let bytes = 0;
   for await (const chunk of request) {
-    const value = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
-    bytes += value.byteLength;
-    if (bytes > MAX_EMAIL_REQUEST_BYTES) throw new RequestBodyError('Zahtev je prevelik.', 413);
-    chunks.push(value);
+    chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
   }
   if (chunks.length === 0) return {};
-  const body: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new RequestBodyError('Neispravan zahtev.', 400);
-  return body as Record<string, unknown>;
+  return JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, unknown>;
 };
 
 const verifyIdToken = async (authorization?: string) => {
-  const token = readBearerToken(authorization);
+  const token = authorization?.startsWith('Bearer ') ? authorization.slice(7).trim() : '';
   if (!token) return null;
   const { adminAuth: auth } = initAdminSdk();
   if (!auth) return null;
@@ -267,13 +253,13 @@ export default async function handler(request: IncomingMessage, response: Server
 
     if (type === 'verification') {
       const email = safeString(body.email);
-      if (!EMAIL_PATTERN.test(email) || email.length > 254) {
+      if (!email) {
         sendJson(response, 400, { error: 'Email is required for verification email.' });
         return;
       }
 
       const tokenData = await verifyIdToken(request.headers.authorization?.toString());
-      if (!tokenData || tokenData.email?.toLowerCase() !== email.toLowerCase()) {
+      if (!tokenData || tokenData.email !== email) {
         sendJson(response, 401, { error: 'Unauthorized verification email request.' });
         return;
       }
@@ -296,22 +282,13 @@ export default async function handler(request: IncomingMessage, response: Server
 
     if (type === 'passwordReset') {
       const email = safeString(body.email);
-      if (!EMAIL_PATTERN.test(email) || email.length > 254) {
+      if (!email) {
         sendJson(response, 400, { error: 'Email is required for password reset.' });
         return;
       }
 
       const { adminAuth } = initAdminSdk();
-      let generatedLink: string;
-      try {
-        generatedLink = await adminAuth.generatePasswordResetLink(email, buildActionCodeSettings());
-      } catch (error) {
-        if ((error as { code?: string })?.code === 'auth/user-not-found') {
-          sendJson(response, 200, { success: true });
-          return;
-        }
-        throw error;
-      }
+      const generatedLink = await adminAuth.generatePasswordResetLink(email, buildActionCodeSettings());
       const resetLink = buildAppActionLink(generatedLink);
       const payload: Record<string, unknown> = {
         from: RESEND_FROM_EMAIL,
@@ -329,14 +306,8 @@ export default async function handler(request: IncomingMessage, response: Server
       const email = safeString(body.email);
       const name = safeString(body.name);
       const planName = safeString(body.planName) || 'FREE';
-      if (!EMAIL_PATTERN.test(email) || email.length > 254 || !name || name.length > 80 || planName.length > 60) {
+      if (!email || !name) {
         sendJson(response, 400, { error: 'Email and name are required for welcome email.' });
-        return;
-      }
-
-      const tokenData = await verifyIdToken(request.headers.authorization?.toString());
-      if (!tokenData?.email || tokenData.email.toLowerCase() !== email.toLowerCase()) {
-        sendJson(response, 401, { error: 'Unauthorized welcome email request.' });
         return;
       }
 
@@ -369,8 +340,7 @@ export default async function handler(request: IncomingMessage, response: Server
       const email = safeString(body.email);
       const subject = safeString(body.subject);
       const message = safeString(body.message);
-      if (!name || name.length > 80 || !EMAIL_PATTERN.test(email) || email.length > 254
-        || !subject || subject.length > 160 || !message || message.length > 4000) {
+      if (!name || !email || !subject || !message) {
         sendJson(response, 400, { error: 'All contact fields are required.' });
         return;
       }
@@ -403,14 +373,6 @@ export default async function handler(request: IncomingMessage, response: Server
 
     sendJson(response, 400, { error: 'Unsupported email type.' });
   } catch (error) {
-    if (error instanceof RequestBodyError) {
-      sendJson(response, error.status, { error: error.message });
-      return;
-    }
-    if (error instanceof SyntaxError) {
-      sendJson(response, 400, { error: 'Neispravan JSON zahtev.' });
-      return;
-    }
     const message = error instanceof Error ? error.message : 'Internal server error';
     console.error('Resend email handler error:', message);
     sendJson(response, 502, { error: 'Slanje emaila nije uspelo. Pokusajte ponovo.' });

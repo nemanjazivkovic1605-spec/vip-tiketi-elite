@@ -268,7 +268,7 @@ const initialUserPayload = (firebaseUser: FirebaseUser, displayName?: string) =>
 const createUserProfile = async (firebaseUser: FirebaseUser, displayName?: string) => {
   const payload = initialUserPayload(firebaseUser, displayName);
   const reference = doc(db, 'users', firebaseUser.uid);
-  const notification = doc(db, 'adminNotifications', `registration_${firebaseUser.uid}`);
+  const notification = doc(collection(db, 'adminNotifications'));
   await runTransaction(db, async (transaction) => {
     const existing = await transaction.get(reference);
     if (existing.exists()) return;
@@ -404,16 +404,13 @@ export const authService = {
       throw createDetailedError('Slanje verifikacionog emaila nije uspelo', error);
     }
 
-    credential.user.getIdToken()
-      .then((authToken) => sendWelcomeEmail({
-        email: normalizedEmail,
-        name: payload.displayName,
-        planName: activePlan.name,
-        authToken,
-      }))
-      .catch((error) => {
-        console.error('Welcome email failed:', getFirebaseErrorDetails(error));
-      });
+    sendWelcomeEmail({
+      email: normalizedEmail,
+      name: payload.displayName,
+      planName: activePlan.name,
+    }).catch((error) => {
+      console.error('Welcome email failed:', getFirebaseErrorDetails(error));
+    });
 
     return mapUserDoc(credential.user, payload, credential.user.uid);
   },
@@ -485,7 +482,7 @@ export const authService = {
       vip_expires_at: null,
       updatedAt: serverTimestamp(),
     });
-    batch.set(doc(db, 'adminNotifications', `vip_${user.id}_${plan.id}`), {
+    batch.set(doc(collection(db, 'adminNotifications')), {
       type: 'vip_plan_request',
       userEmail: user.email,
       username: user.displayName || user.email,

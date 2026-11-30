@@ -29,7 +29,6 @@ export async function publishProductTickets(db: Firestore, date: string, pool: P
     const manifestRef = stateRef(db, date);
     const manifest = await transaction.get(manifestRef);
     const manual = await transaction.get(db.collection('tickets').where('date', '==', date).limit(50));
-    const siteSettings = await transaction.get(db.collection('settings').doc('site'));
     const refs = AUTOMATED_PRODUCTS.flatMap(type => [db.collection('tickets').doc(productTicketId(date, type)), db.collection('publicTickets').doc(productTicketId(date, type))]);
     const existing = await transaction.getAll(...refs);
     const reservations = new Map<string, { type: string; id: string }>((manifest.data()?.published || []).map((item: any) => [item.type, item]));
@@ -58,13 +57,13 @@ export async function publishProductTickets(db: Firestore, date: string, pool: P
     const skipped = results.filter(item => item.status === 'skipped').map(({ type, reason }) => ({ type, reason }));
     const manifestChanged = JSON.stringify(manifest.data()?.published || []) !== JSON.stringify([...plannedReservations.values()])
       || JSON.stringify(manifest.data()?.skipped || []) !== JSON.stringify(skipped);
-    const safePickProjectionWrites = siteSettings.data()?.safePickAccess === 'LOCKED' ? 0 : plans.filter(ticket => ticket.type === 'safe_pick').length;
+    const safePickProjectionWrites = plans.filter(ticket => ticket.type === 'safe_pick').length;
     if (dryRun) return { date, dryRun: true, saved: 0,
       plannedWrites: plans.length * 2 + safePickProjectionWrites + (manifestChanged ? 2 : 0), results };
     for (const ticket of plans) {
       transaction.create(db.collection('tickets').doc(ticket.id), plain(ticket));
       transaction.set(db.collection('publicTickets').doc(ticket.id), plain(mapTicketForPublic(ticket)));
-      if (ticket.type === 'safe_pick' && siteSettings.data()?.safePickAccess !== 'LOCKED') {
+      if (ticket.type === 'safe_pick') {
         transaction.set(db.collection('publicSafePicks').doc(ticket.id), plain(mapSafePickForPublic(ticket)));
       }
       reservations.set(ticket.type!, { type: ticket.type!, id: ticket.id });
@@ -107,7 +106,6 @@ export async function applyProductResults(db: Firestore, expected: Tip, evidence
     if (current.automation !== PRODUCT_AUTOMATION || current.publicationStatus !== TipPublicationStatus.PUBLISHED
       || current.resultManualOverride || finished(current.status) || current.updatedAt !== expected.updatedAt
       || JSON.stringify(current.matches) !== JSON.stringify(expected.matches)) return false;
-    const siteSettings = await transaction.get(db.collection('settings').doc('site'));
     let review = false, unresolved = 0;
     const providers = new Set<string>();
     const matches = current.matches.map(match => {
@@ -144,7 +142,6 @@ export async function applyProductResults(db: Firestore, expected: Tip, evidence
     transaction.update(ref, { ...updated });
     transaction.set(db.collection('publicTickets').doc(updated.id), publicTicket);
     const safePickIsPublic = updated.type === 'safe_pick'
-      && siteSettings.data()?.safePickAccess !== 'LOCKED'
       && [TicketStatus.PENDING, TicketStatus.POSTPONED].includes(updated.status);
     if (safePickIsPublic) transaction.set(db.collection('publicSafePicks').doc(updated.id), plain(mapSafePickForPublic(updated)));
     else if (updated.type === 'safe_pick') transaction.delete(db.collection('publicSafePicks').doc(updated.id));

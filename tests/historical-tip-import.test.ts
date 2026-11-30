@@ -16,10 +16,6 @@ test('CSV preserves originals, settles actual scores and rejects invented odds/p
  assert.equal(parse(row.replace(',-6',',5')).rows.length,0);
  assert.equal(parse(row.replace('2026-08-16','2026-02-30')).rows.length,0);
 });
-test('ticket CSV import rejects prototype-related header keys',()=>{
- const malicious='__proto__,'+header.trimEnd()+'\npayload,'+row.trimEnd();
- assert.throws(()=>parseTipCsv(Buffer.from(malicious),'2026-11-22'),/rezervisano zaglavlje/);
-});
 test('same fixture with different markets is retained, identical rows are deduplicated',()=>{
  assert.equal(parse(row+row).rows.length,1);assert.equal(parse(row+row).duplicates.length,1);
  assert.equal(parse(row+row.replace(',1,1.44,',',Under 2.5,1.44,')).rows.length,2);
