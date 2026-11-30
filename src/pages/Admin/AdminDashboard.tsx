@@ -1111,6 +1111,22 @@ export default function AdminDashboard() {
     }
   };
 
+  const handleSafePickAccessChange = async (mode: AppSettings['safePickAccess']) => {
+    setSettingsSaving(true);
+    setSettingsError('');
+    try {
+      const saved = await siteSettingsService.updateSafePickAccess(mode);
+      setSettings({ ...settings, safePickAccess: saved.safePickAccess });
+      mockSettingsService.saveSettings({ ...settings, safePickAccess: saved.safePickAccess });
+      setSettingsSaved(true);
+      window.setTimeout(() => setSettingsSaved(false), 2000);
+    } catch (error) {
+      setSettingsError(error instanceof Error ? error.message : 'Režim Safe Pick nije promenjen.');
+    } finally {
+      setSettingsSaving(false);
+    }
+  };
+
   const openUsersTab = (filter: UserStatusFilter) => {
     setUserStatusFilter(filter);
     setActiveTab('users');
@@ -2893,8 +2909,22 @@ export default function AdminDashboard() {
                             </label>
                             <div>
                               <span className="mb-2 block text-[10px] font-black uppercase tracking-widest text-neutral-500">Safe Pick pristup</span>
-                              <p className="rounded-xl border border-green-400/25 bg-green-950/30 px-4 py-3 text-xs font-black uppercase tracking-widest text-green-400">Promo besplatno za sve posetioce</p>
-                              <p className="mt-2 text-xs text-neutral-500">Cena od 10 € i postojeći režim pristupa ostaju sačuvani za kasniju aktivaciju.</p>
+                              <div className="grid grid-cols-2 gap-2">
+                                {(['FREE', 'LOCKED'] as const).map((mode) => (
+                                  <button
+                                    key={mode}
+                                    type="button"
+                                    aria-pressed={settings.safePickAccess === mode}
+                                    disabled={settingsSaving || settings.safePickAccess === mode}
+                                    onClick={() => void handleSafePickAccessChange(mode)}
+                                    className={`rounded-xl border px-4 py-3 text-xs font-black uppercase tracking-widest transition disabled:cursor-not-allowed disabled:opacity-60 ${settings.safePickAccess === mode ? 'border-blue-400 bg-blue-400 text-black' : 'border-white/10 bg-black/40 text-neutral-400 hover:border-blue-400/40'}`}
+                                  >
+                                    {mode === 'FREE' ? 'Besplatno' : 'Zaključano'}
+                                  </button>
+                                ))}
+                              </div>
+                              <p className="mt-2 text-xs text-neutral-500">Ovo podešavanje se čuva za kasniju aktivaciju; tokom promo perioda Safe Pick ostaje javno dostupan svima.</p>
+                              <p className="mt-1 text-xs text-neutral-500">Sačuvana cena: 10 €.</p>
                             </div>
                             {settingsError && <p role="alert" className="rounded-xl border border-red-500/25 bg-red-500/10 px-4 py-3 text-xs font-bold text-red-300">{settingsError}</p>}
                             <button
