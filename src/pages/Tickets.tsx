@@ -21,6 +21,7 @@ import { getTicketProductLabel, getTicketProductTone, getTicketProductType } fro
 import { mapActiveTicketForAccess } from '../services/tickets/ticketMappers';
 import { ticketPurchasesService } from '../services/ticketPurchasesService';
 import { SINGLE_TICKET_PRODUCTS, type SingleTicketProductId } from '../utils/ticketPurchases';
+import { isActiveTicketView } from '../utils/ticketView';
 
 const getTicketVisuals = (status: TicketStatus) => {
   if (status === TicketStatus.WON) {
@@ -103,12 +104,12 @@ export default function Tickets() {
   const { user, isVerified, isAdmin, canAccessFree, canAccessVip } = useAuth();
   const location = useLocation();
   const params = new URLSearchParams(location.search);
-  const isActiveView = location.pathname === '/tickets' && params.get('active') === '1';
   const categoryParam = params.get('category');
   const initialCategory = (['elite_ticket', 'safe_pick', 'vip_monthly'].includes(categoryParam || '') ? categoryParam : 'all') as 'all' | TicketProductType;
   const [tips, setTips] = useState<Tip[]>([]);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState<'all' | TicketStatus>('all');
+  const isActiveView = isActiveTicketView(location.pathname, location.search, filter);
   const [typeFilter, setTypeFilter] = useState<'all' | TicketProductType>(initialCategory);
   const [selectedTipState, setSelectedTip] = useState<Tip | null>(null);
   const [editingTip, setEditingTip] = useState<Tip | null>(null);
