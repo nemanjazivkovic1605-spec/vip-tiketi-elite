@@ -52,7 +52,7 @@ globalThis.fetch = async (input, init) => {
 };
 
 let datasets: Awaited<ReturnType<typeof loadOpenPublicDatasets>>;
-try { datasets = await loadOpenPublicDatasets(now, { includeOpenLigaDB: false, includeOpenLigaDBEngland: true }); }
+try { datasets = await loadOpenPublicDatasets(now, { includeOpenLigaDB: false, includeOpenLigaDBEngland: collectorSourcePolicy('openligadb').allowed }); }
 finally { globalThis.fetch = originalFetch; }
 const windowed = datasets.map(dataset => ({
   ...dataset,
