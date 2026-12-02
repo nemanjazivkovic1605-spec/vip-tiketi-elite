@@ -541,6 +541,11 @@ export default function Stats() {
           {!selectedMonth && (
             <div className="text-center py-16 text-neutral-500 font-bold">Izaberi mesec za detalje.</div>
           )}
+          {selectedMonth && !monthLoading && selectedTicketRows.length === 0 && (
+            <div role="status" aria-live="polite" className="mt-4 rounded-xl border border-dashed border-white/10 bg-white/[0.03] px-4 py-6 text-center text-sm text-neutral-500">
+              Detalji tiketa za izabrani mesec nisu javno dostupni.
+            </div>
+          )}
           {monthHasMore && (
             <button type="button" disabled={monthLoading} onClick={() => void loadMonthPage().catch((error) => setLoadError(String(error)))} className="mt-5 rounded-full border border-gold-500/30 px-5 py-2 text-sm text-gold-300 disabled:opacity-50">
               Ucitaj jos tiketa

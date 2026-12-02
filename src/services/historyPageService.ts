@@ -7,6 +7,7 @@ import { readPublicStatsSummary } from './publicStatsSummary';
 import { readPublicHistorySnapshot } from './publicHistorySnapshot';
 import { getCachedQuery } from './firestore/queryCache';
 import { getTicketProductType } from '../utils/ticketProduct';
+import { shouldUsePublicHistoryFallback } from '../utils/historyPageData';
 
 export type HistoryPageOptions = { category?: 'all' | TicketProductType; status?: 'all' | TicketStatus; month?: string; date?: string; cursor?: string; limit?: number };
 export type HistoryPage = { tips: Tip[]; cursor?: string; hasMore: boolean };
@@ -71,6 +72,12 @@ export async function readHistoryPage(options: HistoryPageOptions = {}): Promise
         getDocs(query(collection(db, 'publicStatsTickets'), where(documentId(), 'in', selected.slice(index * 30, index * 30 + 30).map((entry) => entry.id)))),
       ));
       const byId = new Map(snapshots.flatMap((snapshot) => snapshot.docs.map((value) => [value.id, mapTicketForPublic({ ...value.data(), id: value.id } as Tip)] as const)));
+      // Aggregate/ledger rows can outlive a missing public ticket projection. Do not
+      // silently turn those counted tickets into an empty (or partial) detail page.
+      if (selected.some((entry) => !byId.has(entry.id))) {
+        const fallback = await fallbackPage();
+        if (shouldUsePublicHistoryFallback(selected, new Set(byId.keys()), fallback.tips)) return fallback;
+      }
       result = { tips: selected.flatMap((entry) => byId.has(entry.id) ? [byId.get(entry.id)!] : []),
         hasMore: entries.length > limit, cursor: selected.length ? entryOrderKey(selected[selected.length - 1]) : undefined };
     } catch (error) {
