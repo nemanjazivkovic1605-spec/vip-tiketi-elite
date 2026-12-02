@@ -121,9 +121,11 @@ const LockedPanel = () => (
   </button>
 );
 
-const AnalysisCard = React.memo(function AnalysisCard({ item, canAccessVip, isAdmin, onEdit, onGenerateAi, generatingAiType, onResultSaved }: { key?: React.Key; item: DailyAnalysisItem; canAccessVip: boolean; isAdmin: boolean; onEdit: (analysis: DailyAnalysisItem) => void; onGenerateAi: (analysis: DailyAnalysisItem, analysisType: 'FREE' | 'VIP') => Promise<void>; generatingAiType?: 'FREE' | 'VIP'; onResultSaved: () => Promise<void> }) {
+const AnalysisCard = React.memo(function AnalysisCard({ item, canAccessVip, canAccessDailyTips, isAdmin, onEdit, onGenerateAi, generatingAiType, onResultSaved }: { key?: React.Key; item: DailyAnalysisItem; canAccessVip: boolean; canAccessDailyTips: boolean; isAdmin: boolean; onEdit: (analysis: DailyAnalysisItem) => void; onGenerateAi: (analysis: DailyAnalysisItem, analysisType: 'FREE' | 'VIP') => Promise<void>; generatingAiType?: 'FREE' | 'VIP'; onResultSaved: () => Promise<void> }) {
   const access = item.type || item.access;
   const isVipLocked = item.locked === true || (access === 'VIP' && !canAccessVip);
+  const isFreeAnalysisLocked = access === 'FREE' && item.analysisLocked === true && !canAccessDailyTips;
+  const isDetailsLocked = isVipLocked || isFreeAnalysisLocked;
   const hasOdds = Number.isFinite(Number(item.odds)) && Number(item.odds) > 1;
   const confidence = item.confidence || 0;
   const isElite = (item.badges || []).some((badge) => badge === 'ELITE PICK' || badge === 'HIGH VALUE');
@@ -146,7 +148,7 @@ const AnalysisCard = React.memo(function AnalysisCard({ item, canAccessVip, isAd
   const hasAverageTotal = hasDisplayMetric(item.averageTotal);
   const hasH2hNote = hasDisplayMetric(item.h2hNote);
   const hasExtraStats = hasAverageTotal || hasH2hNote;
-  const analysisText = access === 'VIP'
+  const analysisText = isFreeAnalysisLocked ? '' : access === 'VIP'
     ? item.vipAnalysis || item.analysis || item.reasoning
     : item.freeAnalysis || item.analysis || item.reasoning;
   const shouldClampAnalysis = (analysisText || '').length > 280;
@@ -303,7 +305,7 @@ const AnalysisCard = React.memo(function AnalysisCard({ item, canAccessVip, isAd
         </div>
       </div>
 
-      {!isVipLocked && (hasFormStats || confidence > 0) && <div className="relative mt-3 grid gap-2 sm:grid-cols-3">
+      {!isDetailsLocked && (hasFormStats || confidence > 0) && <div className="relative mt-3 grid gap-2 sm:grid-cols-3">
         {hasHomeForm && <FormLine label="Forma domaćina" value={Number(item.homeFormPercent)} />}
         {hasAwayForm && <FormLine label="Forma gosta" value={Number(item.awayFormPercent)} />}
         {confidence > 0 && <div className="rounded-2xl border border-white/10 bg-white/[0.035] px-3 py-2">
@@ -317,7 +319,7 @@ const AnalysisCard = React.memo(function AnalysisCard({ item, canAccessVip, isAd
         </div>}
       </div>}
 
-      {!isVipLocked && <div className="relative mt-3 flex flex-wrap gap-2">
+      {!isDetailsLocked && <div className="relative mt-3 flex flex-wrap gap-2">
         {(item.badges || []).map((badge) => (
           <span key={badge} className="inline-flex items-center gap-1 rounded-full border border-gold-500/25 bg-gold-500/10 px-2.5 py-1 text-[8px] font-black uppercase tracking-widest text-gold-300">
             {badge === 'ELITE PICK' ? <Star size={11} /> : badge === 'HIGH VALUE' ? <Flame size={11} /> : <ShieldCheck size={11} />}
@@ -329,7 +331,7 @@ const AnalysisCard = React.memo(function AnalysisCard({ item, canAccessVip, isAd
         </span>
       </div>}
 
-      <div className={`relative mt-3 grid gap-2 ${(isVipLocked || analysisText) ? 'md:grid-cols-[150px_1fr]' : ''}`}>
+      <div className={`relative mt-3 grid gap-2 ${(isDetailsLocked || analysisText) ? 'md:grid-cols-[150px_1fr]' : ''}`}>
         <div className="rounded-2xl border border-gold-500/20 bg-gold-500/[0.08] p-3">
           <div className="text-[8px] font-black uppercase tracking-widest text-neutral-500">Predlog</div>
           {isVipLocked ? (
@@ -345,12 +347,17 @@ const AnalysisCard = React.memo(function AnalysisCard({ item, canAccessVip, isAd
           </div>
         </div>
 
-        {(isVipLocked || analysisText) && <div className="rounded-2xl border border-white/10 bg-black/25 p-3">
+        {(isDetailsLocked || analysisText) && <div className="rounded-2xl border border-white/10 bg-black/25 p-3">
           <div className="mb-2 flex items-center gap-2 text-[8px] font-black uppercase tracking-widest text-neutral-500">
             <BarChart3 size={12} /> {access} analiza
           </div>
           {isVipLocked ? (
             <LockedPanel />
+          ) : isFreeAnalysisLocked ? (
+            <div className="rounded-xl border border-blue-400/20 bg-blue-400/5 p-4 text-sm text-neutral-300">
+              <p className="font-semibold text-white">Detaljna FREE analiza dostupna je odobrenim registrovanim korisnicima.</p>
+              <Link to="/login" className="mt-3 inline-flex text-xs font-black uppercase tracking-widest text-blue-300 hover:text-blue-200">Prijava / registracija</Link>
+            </div>
           ) : (
             <>
               <p className="whitespace-pre-wrap break-words text-sm leading-6 text-neutral-300">
@@ -454,7 +461,7 @@ const AnalysisCard = React.memo(function AnalysisCard({ item, canAccessVip, isAd
         </div>
       )}
 
-      {!isVipLocked && hasExtraStats && <div className="relative mt-3 grid gap-2 sm:grid-cols-2">
+      {!isDetailsLocked && hasExtraStats && <div className="relative mt-3 grid gap-2 sm:grid-cols-2">
         {hasAverageTotal && <Metric label={item.sport === 'basketball' ? 'Prosek poena' : 'Prosek golova'} value={item.averageTotal!} />}
         {hasH2hNote && <Metric label="H2H" value={item.h2hNote!} />}
       </div>}
@@ -463,7 +470,7 @@ const AnalysisCard = React.memo(function AnalysisCard({ item, canAccessVip, isAd
 });
 
 export default function DailyTips() {
-  const { canAccessFree, canAccessVip, isAdmin } = useAuth();
+  const { canAccessFree, canAccessDailyTips, canAccessVip, isAdmin } = useAuth();
   const tabs = useMemo(() => getDailyAnalysisDates(), []);
   const [activeTab, setActiveTab] = useState(tabs[0].key);
   const [itemsByDate, setItemsByDate] = useState<Record<string, DailyAnalysisItem[]>>({});
@@ -474,8 +481,8 @@ export default function DailyTips() {
   const [loadError, setLoadError] = useState('');
 
   const getAnalyses = useCallback(async () => withTimeout(Promise.all(
-    tabs.map(async (tab) => [tab.date, await dailyAnalysesService.getForDate(tab.date, { canAccessFree, canAccessVip, isAdmin })] as const),
-  ), 'Dnevni tipovi se učitavaju predugo. Pokušajte ponovo.'), [tabs, canAccessFree, canAccessVip, isAdmin]);
+    tabs.map(async (tab) => [tab.date, await dailyAnalysesService.getForDate(tab.date, { canAccessFree, canAccessDailyTips, canAccessVip, isAdmin })] as const),
+  ), 'Dnevni tipovi se učitavaju predugo. Pokušajte ponovo.'), [tabs, canAccessFree, canAccessDailyTips, canAccessVip, isAdmin]);
 
   useEffect(() => {
     let cancelled = false;
@@ -601,7 +608,7 @@ export default function DailyTips() {
           <div className="grid gap-4 lg:grid-cols-2">
             <AnimatePresence mode="popLayout">
               {activeItems.map((item) => (
-                <AnalysisCard key={item.id} item={item} canAccessVip={canAccessVip} isAdmin={isAdmin} onEdit={setEditingAnalysis} onGenerateAi={generateAiAnalysis} generatingAiType={generatingAiId.startsWith(`${item.id}:`) ? generatingAiId.split(':').pop() as 'FREE' | 'VIP' : undefined} onResultSaved={refreshAnalyses} />
+                <AnalysisCard key={item.id} item={item} canAccessVip={canAccessVip} canAccessDailyTips={canAccessDailyTips} isAdmin={isAdmin} onEdit={setEditingAnalysis} onGenerateAi={generateAiAnalysis} generatingAiType={generatingAiId.startsWith(`${item.id}:`) ? generatingAiId.split(':').pop() as 'FREE' | 'VIP' : undefined} onResultSaved={refreshAnalyses} />
               ))}
             </AnimatePresence>
           </div>

@@ -136,6 +136,9 @@ export default function DailyAnalysisEditModal({ analysis, onClose, onSave, onDe
               <option value="VIP">VIP</option>
             </select>
           </label>
+          {draft.access === 'FREE' && <div className="rounded-xl border border-blue-400/15 bg-blue-400/5 px-4 py-3 text-xs text-neutral-300">
+            Pristup analizi određuje dnevni FREE slot: prvi je javan, drugi i treći imaju javni tip, a njihova analiza je za odobrene korisnike; slotovi 4–6 su za odobrene korisnike.
+          </div>}
           <label className="md:col-span-2">
             <span className="mb-2 block text-[10px] font-black uppercase tracking-widest text-neutral-500">Liga</span>
             <input className={fieldClass} value={draft.league} onChange={(event) => updateDraft({ league: event.target.value })} />

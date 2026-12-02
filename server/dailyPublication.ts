@@ -9,6 +9,7 @@ import { preparePublicStatsUpdate } from '../src/utils/publicStats.js';
 import { generateTicketCode } from '../src/utils/tickets.js';
 import { isFreshOddsTimestamp } from './oddsPolicy.js';
 import { teamKey } from './freeFootballFeeds.js';
+import { toApprovedFreeDailyProjection, toPublicFreeDailyProjection } from '../src/utils/dailyFreeProjection.js';
 
 type Reservation = { id: string; fixtureId?: number; matchKey?: string; access: 'FREE' | 'VIP' };
 const matchKey = (item: Pick<DailyAnalysisItem, 'homeTeam' | 'awayTeam' | 'date' | 'time' | 'kickoffTime'>) =>
@@ -20,21 +21,47 @@ export const dailyReservation = (id: string, item: DailyAnalysisItem): Reservati
 });
 export const publicationSlots = (existing: Reservation[], configuredFreeLimit?: number) => {
   const count = (access: 'FREE' | 'VIP') => existing.filter((item) => item.access === access).length;
-  const freeLimit = [3, 4, 5].includes(Number(configuredFreeLimit))
+  const freeLimit = [3, 4, 5, 6].includes(Number(configuredFreeLimit))
     ? Number(configuredFreeLimit)
-    : numberSetting('DAILY_FREE_PICKS', 3, 0, 5);
+    : numberSetting('DAILY_FREE_PICKS', 3, 0, 6);
   return [
     ...Array(Math.max(0, freeLimit - count('FREE'))).fill('FREE'),
     ...Array(Math.max(0, numberSetting('DAILY_VIP_PICKS', 2, 0, 3) - count('VIP'))).fill('VIP'),
   ] as Array<'FREE' | 'VIP'>;
 };
 
-export function selectDailyPublicationCandidates(date: string, candidates: Candidate[], reserved: Reservation[], now = new Date(), freeLimit?: number) {
+export const isDailyFreeAutoPublishEnabled = () => process.env.DAILY_FREE_AUTO_PUBLISH_ENABLED === 'true';
+
+export function selectDailyPublicationCandidates(
+  date: string, candidates: Candidate[], reserved: Reservation[], now = new Date(), freeLimit?: number,
+  options: { allowFreeAutoPublish?: boolean } = {},
+) {
   const ids = new Set(reserved.map(item => item.id)), fixtures = new Set(reserved.map(item => item.fixtureId).filter(Boolean));
   const matches = new Set(reserved.map(item => item.matchKey).filter(Boolean));
+  const existingFreeCount = reserved.filter((item) => item.access === 'FREE').length;
+  const slots = publicationSlots(reserved, freeLimit);
+  const allowedSlots = options.allowFreeAutoPublish === false ? slots.filter((slot) => slot === 'VIP') : slots;
   return selectDailyPicks(candidates.filter(item => !ids.has(item.id) && !fixtures.has(item.fixtureId)
     && !matches.has(matchKey(item)) && isFreshOddsTimestamp(item.oddsUpdatedAt, now)
-    && item.date === date && Date.parse(item.kickoffAt || '') > now.getTime() + 30 * 60_000), publicationSlots(reserved, freeLimit));
+    && item.date === date && Date.parse(item.kickoffAt || '') > now.getTime() + 30 * 60_000),
+  allowedSlots, existingFreeCount, { requireGeminiFreeReview: true });
+}
+
+export function planDailyPublicationDryRun(
+  date: string,
+  candidates: Candidate[],
+  reserved: Reservation[],
+  now: Date,
+  freeLimit: number | undefined,
+  allowFreeAutoPublish: boolean,
+) {
+  const picks = selectDailyPublicationCandidates(date, candidates, reserved, now, freeLimit, { allowFreeAutoPublish: true });
+  const writablePicks = allowFreeAutoPublish ? picks : picks.filter((item) => item.access === 'VIP');
+  return {
+    picks,
+    gatedFreePicks: allowFreeAutoPublish ? 0 : picks.filter((item) => item.access === 'FREE').length,
+    plannedWrites: writablePicks.length ? writablePicks.length * 4 + 2 : 0,
+  };
 }
 
 export function analysisTicket(analysis: DailyAnalysisItem): Tip {
@@ -109,15 +136,20 @@ export async function applyDailyResult(
       if (current.access === 'VIP') {
         transaction.set(db.collection('publicDailyAnalyses').doc(current.id), lockedDailyIndex(updated));
         transaction.delete(db.collection('freeDailyAnalyses').doc(current.id));
+        transaction.delete(db.collection('approvedFreeDailyAnalyses').doc(current.id));
       }
       else {
-        const { vipAnalysis, ...free } = updated;
-        transaction.set(db.collection('freeDailyAnalyses').doc(current.id), withoutUndefined(free));
+        const projection = toPublicFreeDailyProjection(updated);
+        if (!projection) transaction.delete(db.collection('freeDailyAnalyses').doc(current.id));
+        else transaction.set(db.collection('freeDailyAnalyses').doc(current.id), withoutUndefined(projection));
+        if (current.freeVisibility === 'PUBLIC_FULL') transaction.delete(db.collection('approvedFreeDailyAnalyses').doc(current.id));
+        else transaction.set(db.collection('approvedFreeDailyAnalyses').doc(current.id), withoutUndefined(toApprovedFreeDailyProjection(updated)));
         transaction.delete(db.collection('publicDailyAnalyses').doc(current.id));
       }
     } else {
       transaction.delete(db.collection('publicDailyAnalyses').doc(current.id));
       transaction.delete(db.collection('freeDailyAnalyses').doc(current.id));
+      transaction.delete(db.collection('approvedFreeDailyAnalyses').doc(current.id));
     }
     transaction.set(db.collection('tickets').doc(ticket.id), ticket);
     transaction.set(db.collection('publicTickets').doc(ticket.id), publicTicket);
@@ -128,7 +160,11 @@ export async function applyDailyResult(
   });
 }
 
-export async function publishDailyCandidates(db: Firestore, date: string, candidates: Candidate[], now = new Date()) {
+export async function publishDailyCandidates(
+  db: Firestore, date: string, candidates: Candidate[], now = new Date(),
+  options: { allowFreeAutoPublish?: boolean } = {},
+) {
+  const allowFreeAutoPublish = options.allowFreeAutoPublish ?? isDailyFreeAutoPublishEnabled();
   const manifestRef = db.collection('dailyAutomation').doc(date);
   return db.runTransaction(async (transaction) => {
     // Query and manifest are read together in the transaction; parallel cron/admin runs serialize here.
@@ -142,7 +178,8 @@ export async function publishDailyCandidates(db: Firestore, date: string, candid
       const item = document.data();
       reserved.set(document.id, dailyReservation(document.id, item as DailyAnalysisItem));
     }
-    const selected = selectDailyPublicationCandidates(date, candidates, [...reserved.values()], now, settings.data()?.dailyFreeLimit);
+    const selected = selectDailyPublicationCandidates(date, candidates, [...reserved.values()], now, settings.data()?.dailyFreeLimit,
+      { allowFreeAutoPublish });
     if (!selected.length) return { saved: 0, fetched: candidates.length, skippedManualOverride: snapshot.docs.filter((doc) => doc.data().manualOverride).length };
     const existing = await transaction.getAll(...selected.flatMap((item) => [
       db.collection('dailyAnalyses').doc(item.id), db.collection('tickets').doc(`daily-${item.id}`),
@@ -157,8 +194,11 @@ export async function publishDailyCandidates(db: Firestore, date: string, candid
         automation: 'daily-picks', createdAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() });
       transaction.create(db.collection('dailyAnalyses').doc(item.id), analysis);
       if (item.access === 'FREE') {
-        const { vipAnalysis, ...free } = analysis;
-        transaction.set(db.collection('freeDailyAnalyses').doc(item.id), free);
+        const projection = toPublicFreeDailyProjection(analysis as DailyAnalysisItem);
+        if (!projection) transaction.delete(db.collection('freeDailyAnalyses').doc(item.id));
+        else transaction.set(db.collection('freeDailyAnalyses').doc(item.id), withoutUndefined(projection));
+        if (item.freeVisibility === 'PUBLIC_FULL') transaction.delete(db.collection('approvedFreeDailyAnalyses').doc(item.id));
+        else transaction.create(db.collection('approvedFreeDailyAnalyses').doc(item.id), withoutUndefined(toApprovedFreeDailyProjection(analysis as DailyAnalysisItem)));
       } else transaction.set(db.collection('publicDailyAnalyses').doc(item.id), lockedDailyIndex(item));
       const ticket = withoutUndefined(analysisTicket(analysis as unknown as DailyAnalysisItem));
       transaction.create(db.collection('tickets').doc(ticket.id), ticket);

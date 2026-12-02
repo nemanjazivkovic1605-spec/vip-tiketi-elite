@@ -10,6 +10,7 @@ import { evaluateFullTimePrediction } from '../src/utils/predictionResults.js';
 import { footballDataRegularScore, fullTimeFixtureScore } from './resultScores.js';
 import { preparePublicStatsUpdate } from '../src/utils/publicStats.js';
 import { resultQueueCursor } from './resultsQueue.js';
+import { toPublicFreeDailyProjection } from '../src/utils/dailyFreeProjection.js';
 
 type ApiFixture = {
   fixture?: {
@@ -642,12 +643,11 @@ const publicDailyPayload = (analysis: Record<string, unknown>) => ({
   locked: true,
 });
 
-const freeDailyPayload = (analysis: Record<string, unknown>) => ({
-  ...analysis,
-  reasoning: analysis.freeAnalysis || analysis.reasoning || '',
-  analysis: analysis.freeAnalysis || analysis.reasoning || '',
-  vipAnalysis: FieldValue.delete(),
-});
+const freeDailyPayload = (analysis: Record<string, unknown>) => {
+  const projection = toPublicFreeDailyProjection({ ...analysis, freeSlot: 1, freeVisibility: 'PUBLIC_FULL' } as any);
+  if (!projection) throw new Error('FREE daily projection is not configured for public access.');
+  return Object.fromEntries(Object.entries(projection).filter(([, value]) => value !== undefined));
+};
 
 const syncDailyPublicIndexesForStatus = async (analysis: StoredDailyAnalysis, status: string) => {
   const db = initAdminDb();
@@ -662,6 +662,7 @@ const syncDailyPublicIndexesForStatus = async (analysis: StoredDailyAnalysis, st
     }
 
     await freeRef.set(freeDailyPayload({ ...analysis, status }), { merge: true });
+    await db.collection('approvedFreeDailyAnalyses').doc(analysis.id).delete().catch(() => undefined);
     await publicRef.delete().catch(() => undefined);
     return;
   }
@@ -760,6 +761,7 @@ export const upsertWorldCupPicks = async (date: string) => {
       riskLevel: pick.riskLevel,
       units: pick.access === 'VIP' ? 5 : 3,
       access: pick.access,
+      ...(pick.access === 'FREE' ? { freeSlot: 1, freeVisibility: 'PUBLIC_FULL' } : {}),
       status: 'ACTIVE',
       enabled: true,
       hidden: false,
@@ -781,6 +783,7 @@ export const upsertWorldCupPicks = async (date: string) => {
       await db.collection(PUBLIC_DAILY_COLLECTION).doc(id).set(publicDailyPayload(analysis), { merge: true });
     } else {
       await db.collection(FREE_DAILY_COLLECTION).doc(id).set(freeDailyPayload(analysis), { merge: true });
+      await db.collection('approvedFreeDailyAnalyses').doc(id).delete().catch(() => undefined);
       await db.collection(PUBLIC_DAILY_COLLECTION).doc(id).delete().catch(() => undefined);
     }
     await logCron({

@@ -63,6 +63,12 @@ service cloud.firestore {
       );
     }
 
+    function hasApprovedDailyTipsAccess() {
+      return isSignedIn() && !isBlocked() && hasVerifiedEmail() &&
+        exists(userPath(request.auth.uid)) && currentUser().get('role', '') == 'user' &&
+        currentUser().get('dailyTipsApproved', false) == true;
+    }
+
     function isOwner(userId) {
       return isSignedIn() && request.auth.uid == userId;
     }
@@ -140,6 +146,41 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // Approved FREE accounts receive a FREE-only projection, never the VIP fields in dailyAnalyses.
+    match /approvedFreeDailyAnalyses/{analysisId} {
+      allow get: if resource.data.publicProjectionVersion == 1 && resource.data.sanitizedProjection == true && resource.data.id == analysisId &&
+        resource.data.keys().hasOnly([
+          'id', 'publicProjectionVersion', 'sanitizedProjection', 'freeVisibility', 'freeSlot', 'access', 'type', 'sport', 'status',
+          'date', 'time', 'kickoffTime', 'league', 'homeTeam', 'awayTeam', 'homeLogo', 'awayLogo',
+          'prediction', 'odds', 'sortOrder', 'publishedAt', 'publishedDate', 'publishedTime', 'enabled', 'hidden',
+          'homeScore', 'awayScore', 'result', 'fixtureStatus', 'analysisLocked', 'freeAnalysis', 'analysis', 'reasoning',
+            'riskLevel', 'homeFormPercent', 'awayFormPercent', 'formNote', 'averageTotal', 'h2hNote', 'badges'
+        ]) && resource.data.access == 'FREE' && resource.data.type == 'FREE' &&
+        resource.data.freeVisibility in ['PUBLIC_PICK', 'APPROVED'] && resource.data.enabled == true && resource.data.hidden == false &&
+        (isAdmin() || hasVipAccess() || hasApprovedDailyTipsAccess());
+      allow list: if resource.data.publicProjectionVersion == 1 && resource.data.sanitizedProjection == true &&
+        resource.data.keys().hasOnly([
+          'id', 'publicProjectionVersion', 'sanitizedProjection', 'freeVisibility', 'freeSlot', 'access', 'type', 'sport', 'status',
+          'date', 'time', 'kickoffTime', 'league', 'homeTeam', 'awayTeam', 'homeLogo', 'awayLogo',
+          'prediction', 'odds', 'sortOrder', 'publishedAt', 'publishedDate', 'publishedTime', 'enabled', 'hidden',
+          'homeScore', 'awayScore', 'result', 'fixtureStatus', 'analysisLocked', 'freeAnalysis', 'analysis', 'reasoning',
+            'riskLevel', 'homeFormPercent', 'awayFormPercent', 'formNote', 'averageTotal', 'h2hNote', 'badges'
+        ]) && resource.data.access == 'FREE' && resource.data.type == 'FREE' &&
+        resource.data.freeVisibility in ['PUBLIC_PICK', 'APPROVED'] && resource.data.enabled == true && resource.data.hidden == false &&
+        (isAdmin() || hasVipAccess() || hasApprovedDailyTipsAccess());
+      allow create, update: if isAdmin() && request.resource.data.keys().hasOnly([
+          'id', 'publicProjectionVersion', 'sanitizedProjection', 'freeVisibility', 'freeSlot', 'access', 'type', 'sport', 'status',
+          'date', 'time', 'kickoffTime', 'league', 'homeTeam', 'awayTeam', 'homeLogo', 'awayLogo',
+          'prediction', 'odds', 'sortOrder', 'publishedAt', 'publishedDate', 'publishedTime', 'enabled', 'hidden',
+          'homeScore', 'awayScore', 'result', 'fixtureStatus', 'analysisLocked', 'freeAnalysis', 'analysis', 'reasoning',
+            'riskLevel', 'homeFormPercent', 'awayFormPercent', 'formNote', 'averageTotal', 'h2hNote', 'badges'
+        ]) && request.resource.data.id == analysisId && request.resource.data.publicProjectionVersion == 1 && request.resource.data.sanitizedProjection == true &&
+        request.resource.data.access == 'FREE' && request.resource.data.type == 'FREE' &&
+        request.resource.data.freeVisibility in ['PUBLIC_PICK', 'APPROVED'] &&
+        request.resource.data.enabled == true && request.resource.data.hidden == false;
+      allow delete: if isAdmin();
+    }
+
     // Unapproved discovery proposals are private even to ordinary VIP members.
     match /dailyProposals/{proposalId} {
       allow read, write: if isAdmin();
@@ -158,8 +199,35 @@ service cloud.firestore {
 
     // This projection contains FREE daily analyses only; VIP content stays in private collections.
     match /freeDailyAnalyses/{analysisId} {
-      allow read: if true;
-      allow write: if isAdmin();
+      allow get: if resource.data.publicProjectionVersion == 1 && resource.data.sanitizedProjection == true && resource.data.id == analysisId &&
+        resource.data.keys().hasOnly([
+          'id', 'publicProjectionVersion', 'sanitizedProjection', 'freeVisibility', 'freeSlot', 'access', 'type', 'sport', 'status',
+          'date', 'time', 'kickoffTime', 'league', 'homeTeam', 'awayTeam', 'homeLogo', 'awayLogo',
+            'prediction', 'odds', 'sortOrder', 'publishedAt', 'publishedDate', 'publishedTime', 'enabled', 'hidden',
+            'homeScore', 'awayScore', 'result', 'fixtureStatus', 'freeAnalysis', 'riskLevel',
+          'homeFormPercent', 'awayFormPercent', 'averageTotal', 'h2hNote', 'badges'
+        ]) && resource.data.access == 'FREE' && resource.data.type == 'FREE' && resource.data.enabled == true && resource.data.hidden == false &&
+        resource.data.freeVisibility in ['PUBLIC_FULL', 'PUBLIC_PICK'];
+      allow list: if resource.data.publicProjectionVersion == 1 && resource.data.sanitizedProjection == true &&
+        resource.data.keys().hasOnly([
+          'id', 'publicProjectionVersion', 'sanitizedProjection', 'freeVisibility', 'freeSlot', 'access', 'type', 'sport', 'status',
+          'date', 'time', 'kickoffTime', 'league', 'homeTeam', 'awayTeam', 'homeLogo', 'awayLogo',
+            'prediction', 'odds', 'sortOrder', 'publishedAt', 'publishedDate', 'publishedTime', 'enabled', 'hidden',
+            'homeScore', 'awayScore', 'result', 'fixtureStatus', 'freeAnalysis', 'riskLevel',
+          'homeFormPercent', 'awayFormPercent', 'averageTotal', 'h2hNote', 'badges'
+        ]) && resource.data.access == 'FREE' && resource.data.type == 'FREE' && resource.data.enabled == true && resource.data.hidden == false &&
+        resource.data.freeVisibility in ['PUBLIC_FULL', 'PUBLIC_PICK'];
+      allow create, update: if isAdmin() && request.resource.data.keys().hasOnly([
+          'id', 'publicProjectionVersion', 'sanitizedProjection', 'freeVisibility', 'freeSlot', 'access', 'type', 'sport', 'status',
+          'date', 'time', 'kickoffTime', 'league', 'homeTeam', 'awayTeam', 'homeLogo', 'awayLogo',
+            'prediction', 'odds', 'sortOrder', 'publishedAt', 'publishedDate', 'publishedTime', 'enabled', 'hidden',
+            'homeScore', 'awayScore', 'result', 'fixtureStatus', 'freeAnalysis', 'riskLevel',
+          'homeFormPercent', 'awayFormPercent', 'averageTotal', 'h2hNote', 'badges'
+        ]) && request.resource.data.id == analysisId && request.resource.data.publicProjectionVersion == 1 && request.resource.data.sanitizedProjection == true &&
+        request.resource.data.access == 'FREE' && request.resource.data.type == 'FREE' &&
+        request.resource.data.freeVisibility in ['PUBLIC_FULL', 'PUBLIC_PICK'] &&
+        request.resource.data.enabled == true && request.resource.data.hidden == false;
+      allow delete: if isAdmin();
     }
 
     // Users
@@ -183,6 +251,7 @@ service cloud.firestore {
             incoming().vip_expires_at == null &&
             incoming().membershipStatus == 'free' &&
             incoming().plan == 'free' &&
+          incoming().dailyTipsApproved == false &&
             incoming().selectedPlan == 'free'
         )
       );

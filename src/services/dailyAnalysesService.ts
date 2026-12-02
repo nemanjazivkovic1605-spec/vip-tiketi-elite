@@ -10,6 +10,7 @@ import {
   setDoc,
   updateDoc,
   where,
+  type QueryConstraint,
   type DocumentData,
   type Timestamp,
 } from 'firebase/firestore';
@@ -22,11 +23,14 @@ import { getCachedQuery, invalidateCachedQueries } from './firestore/queryCache'
 import { deleteDocIfExists, setDocIfChanged } from './firestore/incrementalWrite';
 import { formatLeagueName } from '../utils/leagueMapper';
 import { evaluateFullTimePrediction as evaluateDailyAnalysisStatus } from '../utils/predictionResults';
+import { assignDailyFreeSlot, DAILY_PUBLIC_PROJECTION_VERSION, toPublicFreeDailyProjection } from '../utils/dailyFreeProjection';
+import { toApprovedFreeDailyProjection } from '../utils/dailyFreeProjection';
 export { evaluateFullTimePrediction as evaluateDailyAnalysisStatus } from '../utils/predictionResults';
 
 const COLLECTION = 'dailyAnalyses';
 const PUBLIC_COLLECTION = 'publicDailyAnalyses';
 const FREE_COLLECTION = 'freeDailyAnalyses';
+const APPROVED_FREE_COLLECTION = 'approvedFreeDailyAnalyses';
 const inFlightPulls = new Map<string, AbortController>();
 const DAILY_PUBLIC_CACHE_KEY = 'daily-analyses:public';
 const DAILY_FREE_CACHE_KEY = 'daily-analyses:free';
@@ -46,6 +50,7 @@ const dailyAdminDebug = (event: string, details: Record<string, unknown>) => {
 
 type DailyAnalysesAccess = {
   canAccessFree: boolean;
+  canAccessDailyTips: boolean;
   canAccessVip: boolean;
   isAdmin: boolean;
 };
@@ -205,6 +210,9 @@ const normalizeManual = (data: DocumentData, id: string): DailyAnalysisItem => {
   h2hNote: data.h2hNote || undefined,
   badges: Array.isArray(data.badges) ? data.badges.filter(Boolean) : undefined,
   access,
+  freeVisibility: ['PUBLIC_FULL', 'PUBLIC_PICK', 'APPROVED'].includes(data.freeVisibility) ? data.freeVisibility : undefined,
+  freeSlot: data.freeSlot !== null && data.freeSlot !== undefined && Number.isFinite(Number(data.freeSlot)) ? Number(data.freeSlot) : undefined,
+  analysisLocked: data.analysisLocked === true,
   sortOrder: Number.isFinite(Number(data.sortOrder)) ? Number(data.sortOrder) : 0,
   enabled: data.enabled !== false,
   hidden: data.hidden === true,
@@ -238,7 +246,17 @@ const readIndexForDate = async (collectionName: string, date: string) => {
   const cacheKey = getDailyIndexCacheKey(collectionName, date);
   dailyIndexCacheKeys.add(cacheKey);
   return getCachedQuery(cacheKey, async () => {
-    const snapshot = await getDocs(query(collection(db, collectionName), where('date', '==', date)));
+    const constraints: QueryConstraint[] = [where('date', '==', date)];
+    if (collectionName === FREE_COLLECTION) constraints.push(
+      where('publicProjectionVersion', '==', DAILY_PUBLIC_PROJECTION_VERSION),
+      where('sanitizedProjection', '==', true),
+      where('freeVisibility', 'in', ['PUBLIC_FULL', 'PUBLIC_PICK']),
+      where('access', '==', 'FREE'),
+      where('type', '==', 'FREE'),
+      where('enabled', '==', true),
+      where('hidden', '==', false),
+    );
+    const snapshot = await getDocs(query(collection(db, collectionName), ...constraints));
     return snapshot.docs.map((analysisDoc) => {
       const data = analysisDoc.data();
       if (data.locked === true) return {
@@ -252,10 +270,10 @@ const readIndexForDate = async (collectionName: string, date: string) => {
           league: typeof data.league === 'string' ? data.league : '', date: String(data.date || date),
           time: String(data.time || '12:00'), type: 'VIP', access: 'VIP', status: data.status || 'ACTIVE', locked: true,
         } as DailyAnalysisItem;
-        const freeText = typeof data.freeAnalysis === 'string' ? data.freeAnalysis
-          : getNormalizedStoredAnalysis(data);
+        const isFull = data.freeVisibility === 'PUBLIC_FULL';
+        const freeText = isFull && typeof data.freeAnalysis === 'string' ? data.freeAnalysis : '';
         return normalizeManual({ ...data, type: 'FREE', access: 'FREE', analysis: freeText, reasoning: freeText,
-          freeAnalysis: freeText, vipAnalysis: '' }, analysisDoc.id);
+          freeAnalysis: freeText, vipAnalysis: '', analysisLocked: data.freeVisibility === 'PUBLIC_PICK' }, analysisDoc.id);
       }
       const analysisText = getNormalizedStoredAnalysis(data);
       const access = data.access === 'VIP' ? 'VIP' : 'FREE';
@@ -271,7 +289,7 @@ const readIndexForDate = async (collectionName: string, date: string) => {
 };
 
 const publicIndexForDate = (items: DailyAnalysisItem[], date: string) =>
-  sortAnalyses(items.filter((item) => item.date === date && isVisibleInDailyFeed(item))).slice(0, 8);
+  sortAnalyses(items.filter((item) => item.date === date && item.enabled && !item.hidden && isVisibleInDailyFeed(item))).slice(0, 8);
 
 const removeUndefined = <T>(value: T): T => {
   if (Array.isArray(value)) return value.map((item) => removeUndefined(item)) as T;
@@ -295,17 +313,6 @@ const sanitizeLockedVipAnalysis = (analysis: DailyAnalysisItem): DailyAnalysisIt
   locked: true,
 } as DailyAnalysisItem);
 
-const sanitizeFreeAnalysis = (analysis: DailyAnalysisItem): DailyAnalysisItem => {
-  const freeAnalysis = getAnalysisTextForType(analysis, 'FREE');
-  return {
-    ...analysis,
-    reasoning: freeAnalysis,
-    analysis: freeAnalysis,
-    freeAnalysis,
-    vipAnalysis: undefined,
-  };
-};
-
 const syncReadIndexes = async (analysis: DailyAnalysisItem) => {
   const publicRef = doc(db, PUBLIC_COLLECTION, analysis.id);
   const freeRef = doc(db, FREE_COLLECTION, analysis.id);
@@ -315,6 +322,7 @@ const syncReadIndexes = async (analysis: DailyAnalysisItem) => {
     await Promise.all([
       deleteDocIfExists(publicRef),
       deleteDocIfExists(freeRef),
+      deleteDocIfExists(doc(db, APPROVED_FREE_COLLECTION, analysis.id)),
     ]);
     invalidateDailyIndexCache();
     return;
@@ -324,13 +332,25 @@ const syncReadIndexes = async (analysis: DailyAnalysisItem) => {
     await Promise.all([
       setDocIfChanged(publicRef, removeUndefined(sanitizeLockedVipAnalysis(analysis))),
       deleteDocIfExists(freeRef),
+      deleteDocIfExists(doc(db, APPROVED_FREE_COLLECTION, analysis.id)),
     ]);
     invalidateDailyIndexCache();
     return;
   }
 
+  const freeProjection = toPublicFreeDailyProjection(analysis);
+  if (!freeProjection) {
+    await Promise.all([deleteDocIfExists(publicRef), deleteDocIfExists(freeRef),
+      setDocIfChanged(doc(db, APPROVED_FREE_COLLECTION, analysis.id), removeUndefined(toApprovedFreeDailyProjection(analysis)))]);
+    invalidateDailyIndexCache();
+    return;
+  }
+
   await Promise.all([
-    setDocIfChanged(freeRef, removeUndefined(sanitizeFreeAnalysis(analysis))),
+    setDocIfChanged(freeRef, removeUndefined(freeProjection)),
+    analysis.freeVisibility === 'PUBLIC_FULL'
+      ? deleteDocIfExists(doc(db, APPROVED_FREE_COLLECTION, analysis.id))
+      : setDocIfChanged(doc(db, APPROVED_FREE_COLLECTION, analysis.id), removeUndefined(toApprovedFreeDailyProjection(analysis))),
     deleteDocIfExists(publicRef),
   ]);
   invalidateDailyIndexCache();
@@ -430,7 +450,18 @@ export const dailyAnalysesService = {
       }
 
       const lockedVip = publicIndexForDate(await readIndexForDate(PUBLIC_COLLECTION, date), date);
-      const freeItems = publicIndexForDate(await readIndexForDate(FREE_COLLECTION, date), date);
+      const freeItems = access.canAccessDailyTips
+        ? [
+          ...publicIndexForDate(await readIndexForDate(FREE_COLLECTION, date), date).filter((item) => item.freeVisibility === 'PUBLIC_FULL'),
+          ...(await getDocs(query(collection(db, APPROVED_FREE_COLLECTION), where('date', '==', date), where('access', '==', 'FREE'),
+            where('publicProjectionVersion', '==', DAILY_PUBLIC_PROJECTION_VERSION),
+            where('sanitizedProjection', '==', true),
+            where('freeVisibility', 'in', ['PUBLIC_PICK', 'APPROVED']),
+            where('type', '==', 'FREE'),
+            where('enabled', '==', true), where('hidden', '==', false))))
+            .docs.map((analysisDoc) => normalizeManual(analysisDoc.data(), analysisDoc.id)),
+        ]
+        : publicIndexForDate(await readIndexForDate(FREE_COLLECTION, date), date);
       return sortAnalyses([...freeItems, ...lockedVip]).slice(0, 8);
     } catch (error) {
       console.error('Daily analyses public read failed:', error);
@@ -460,6 +491,20 @@ export const dailyAnalysesService = {
 
   saveManualAnalysis: async (analysis: DailyAnalysisItem): Promise<void> => {
     const id = analysis.id || `manual-daily-${Date.now()}`;
+    const existingDocument = analysis.id ? await getDoc(doc(db, COLLECTION, id)) : null;
+    const existingData = existingDocument?.exists() ? existingDocument.data() : undefined;
+    const existingForDate = analysis.access === 'FREE'
+      ? await getDocs(query(collection(db, COLLECTION), where('date', '==', analysis.date), where('access', '==', 'FREE')))
+      : null;
+    const otherFreeItems = existingForDate?.docs.filter((entry) => entry.id !== id) || [];
+    if (analysis.access === 'FREE' && otherFreeItems.length >= 6) {
+      throw new Error('Dozvoljeno je najviše šest FREE tipova dnevno.');
+    }
+    const sameDateFreeEdit = existingData?.access === 'FREE' && existingData.date === analysis.date;
+    const slotAssignment = assignDailyFreeSlot(analysis.access, sameDateFreeEdit, existingData?.freeSlot,
+      otherFreeItems.map((entry) => ({ freeSlot: entry.data().freeSlot })));
+    const freeSlot = slotAssignment.freeSlot;
+    const freeVisibility = slotAssignment.freeVisibility;
     const homeScore = normalizeNumber(analysis.homeScore);
     const awayScore = normalizeNumber(analysis.awayScore);
     const status = analysis.status && analysis.status !== 'ACTIVE'
@@ -473,6 +518,8 @@ export const dailyAnalysesService = {
 
     await setDoc(doc(db, COLLECTION, id), removeUndefined({
       ...completedAnalysis,
+      freeSlot: freeSlot ?? null,
+      freeVisibility: freeVisibility ?? null,
       league: formatLeagueName(completedAnalysis.league),
       matchTime: analysis.matchTime || analysis.kickoffTime || analysis.time,
       kickoffTime: analysis.kickoffTime || analysis.matchTime || analysis.time,
@@ -500,6 +547,15 @@ export const dailyAnalysesService = {
   },
 
   updateManualAnalysis: async (id: string, patch: Partial<DailyAnalysisItem>): Promise<void> => {
+    if (patch.access !== undefined || patch.date !== undefined) {
+      const existing = await getDoc(doc(db, COLLECTION, id));
+      if (!existing.exists()) throw new Error('Dnevni tip nije pronađen.');
+      await dailyAnalysesService.saveManualAnalysis({
+        ...existing.data(), ...patch, id,
+      } as DailyAnalysisItem);
+      return;
+    }
+
     const homeScore = normalizeNumber(patch.homeScore);
     const awayScore = normalizeNumber(patch.awayScore);
     const status = patch.status && patch.status !== 'ACTIVE'
@@ -640,6 +696,7 @@ export const dailyAnalysesService = {
       deleteDoc(doc(db, COLLECTION, id)),
       deleteDocIfExists(doc(db, PUBLIC_COLLECTION, id)),
       deleteDocIfExists(doc(db, FREE_COLLECTION, id)),
+      deleteDocIfExists(doc(db, APPROVED_FREE_COLLECTION, id)),
       mockTipsService.deleteTip(`daily-${id}`),
     ]);
     invalidateDailyIndexCache();

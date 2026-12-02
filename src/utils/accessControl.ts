@@ -22,12 +22,15 @@ export const getUserAccess = (user: User | null) => {
   const isVerified = hasVerifiedEmailAccess(user);
   const canAccessVip = hasActiveVipAccess(user);
   const canAccessFree = Boolean(user && isVerified && user.accountStatus !== 'blocked' && user.status !== 'blocked');
+  const canAccessDailyTips = Boolean(user && !user.isAdmin && isVerified
+    && user.accountStatus !== 'blocked' && user.status !== 'blocked' && user.dailyTipsApproved === true);
 
   return {
     isAdmin,
     isVerified,
     isApproved: canAccessVip,
     canAccessFree,
+    canAccessDailyTips: isAdmin || canAccessVip || canAccessDailyTips,
     canAccessVip,
   };
 };

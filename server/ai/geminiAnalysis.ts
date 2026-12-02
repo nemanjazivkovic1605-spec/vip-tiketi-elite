@@ -8,6 +8,7 @@ import {
   getGeminiModels, modelGenerationConfig, needsGemmaPromptAdapter,
   GEMINI_MAX_ATTEMPTS, GEMINI_REQUEST_TIMEOUT_MS, GEMINI_GENERATION_BUDGET_MS,
 } from './geminiConfig.js';
+import { buildDailyFreeReviewPrompt, parseDailyFreeReviewResponse, type DailyFreeReviewContext, type DailyFreeReviewResult } from './dailyFreeReview.js';
 
 export class GeminiAnalysisError extends Error {
   constructor(
@@ -107,17 +108,33 @@ export function createGeminiAnalysisService(options: ServiceOptions = {}) {
   const log = options.log || (event => console.info('[gemini]', JSON.stringify(event)));
   const cache = new Map<string, { expiresAt: number; result: AnalysisResult }>();
   const pending = new Map<string, Promise<AnalysisResult>>();
+  const freeReviewCache = new Map<string, { expiresAt: number; result: DailyFreeReviewResult & { model: string } }>();
+  const freeReviewPending = new Map<string, Promise<DailyFreeReviewResult & { model: string }>>();
 
-  async function requestModel(input: AnalysisRequest, stats: EnrichedMatchStats | null, model: string, deadline: number, retry: boolean) {
+  async function requestModel(
+    input: AnalysisRequest, stats: EnrichedMatchStats | null, model: string, deadline: number, retry: boolean,
+    dailyFreeContext?: DailyFreeReviewContext,
+  ): Promise<string | DailyFreeReviewResult> {
     const remaining = deadline - now();
     if (remaining <= 0) throw new GeminiAnalysisError('Generisanje analize traje predugo. Pokušajte ponovo.', 504, 'GEMINI_TIMEOUT', true);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), Math.min(options.requestTimeoutMs ?? GEMINI_REQUEST_TIMEOUT_MS, remaining));
     try {
+      const requestBody = dailyFreeContext
+        ? {
+          contents: [{ role: 'user', parts: [{ text: buildDailyFreeReviewPrompt(dailyFreeContext, stats!, retry) }] }],
+          generationConfig: {
+            temperature: 0.15,
+            maxOutputTokens: 1800,
+            ...modelGenerationConfig(model),
+            ...(!needsGemmaPromptAdapter(model) ? { responseMimeType: 'application/json' } : {}),
+          },
+        }
+        : buildGeminiPayload(input, stats, model, retry);
       const response = await (options.fetch || fetch)(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY!.trim() },
-        body: JSON.stringify(buildGeminiPayload(input, stats, model, retry)),
+        body: JSON.stringify(requestBody),
         signal: controller.signal,
       });
       let data: unknown;
@@ -129,6 +146,11 @@ export function createGeminiAnalysisService(options: ServiceOptions = {}) {
       if (!response.ok) {
         const seconds = Number(response.headers.get('retry-after'));
         throw classifyGeminiError(response.status, data as GoogleError, Number.isFinite(seconds) ? Math.max(0, seconds * 1000) : 0);
+      }
+      if (dailyFreeContext) {
+        const review = parseDailyFreeReviewResponse(data, dailyFreeContext, stats!);
+        if (!review) throw new GeminiAnalysisError('Gemini nije vratio proverljivu strukturiranu FREE analizu.', 502, 'GEMINI_INVALID_DAILY_REVIEW', true);
+        return review;
       }
       return parseGeminiResponse(data, input.analysisType);
     } catch (error) {
@@ -155,7 +177,7 @@ export function createGeminiAnalysisService(options: ServiceOptions = {}) {
       for (let retry = 0; retry < 2 && attempts < GEMINI_MAX_ATTEMPTS && now() < deadline; retry++) {
         attempts++;
         try {
-          const analysis = await requestModel(input, stats, model, deadline, retry > 0);
+          const analysis = await requestModel(input, stats, model, deadline, retry > 0) as string;
           log({ event: 'generated', model, analysisType: input.analysisType, attempts });
           return { analysis, source: 'gemini', model };
         } catch (error) {
@@ -200,9 +222,74 @@ export function createGeminiAnalysisService(options: ServiceOptions = {}) {
     pending.set(key, task);
     return task;
   }
-  return { generateSportsAnalysis, generateProtectedSportsAnalysis };
+
+  async function generateDailyFreeReview(context: DailyFreeReviewContext, stats: EnrichedMatchStats) {
+    const rangeMin = env.DAILY_FREE_ODDS_MIN === undefined ? 1.4 : Number(env.DAILY_FREE_ODDS_MIN);
+    const rangeMax = env.DAILY_FREE_ODDS_MAX === undefined ? 1.5 : Number(env.DAILY_FREE_ODDS_MAX);
+    if (!context || !context.candidateId?.trim() || !context.match?.trim() || !context.league?.trim()
+      || !context.kickoffAt || !Number.isFinite(Date.parse(context.kickoffAt))
+      || !context.prediction?.trim() || !Number.isFinite(context.odds) || context.odds < rangeMin || context.odds > rangeMax
+      || !context.oddsProvider?.trim() || !context.oddsUpdatedAt || !context.dataStatus
+      || context.dataStatus.homeLast5 !== 'available' || context.dataStatus.awayLast5 !== 'available'
+      || !hasRelevantStatsForAnalysis(stats)) {
+      throw new GeminiAnalysisError('Kandidat nema validan termin, stvarnu ciljnu kvotu i dovoljno proverljivih ulaznih podataka.', 422, 'INVALID_DAILY_FREE_REVIEW_INPUT');
+    }
+    if (!env.GEMINI_API_KEY?.trim()) throw new GeminiAnalysisError('GEMINI_API_KEY nije podešen na serveru.', 503, 'GEMINI_NOT_CONFIGURED');
+    let models: string[];
+    try { models = getGeminiModels(env); }
+    catch { throw new GeminiAnalysisError('Gemini konfiguracija modela nije ispravna. Podesite najviše tri modela.', 503, 'GEMINI_CONFIG_INVALID'); }
+    const key = createHash('sha256').update(JSON.stringify([context, stats])).digest('hex');
+    for (const [id, entry] of freeReviewCache) if (entry.expiresAt <= now()) freeReviewCache.delete(id);
+    if (freeReviewCache.has(key)) return { ...freeReviewCache.get(key)!.result, source: 'gemini' as const, aiCacheHit: true };
+    const running = freeReviewPending.get(key);
+    if (running) return { ...(await running), source: 'gemini' as const, aiCacheHit: true };
+    if (freeReviewPending.size >= 12) throw new GeminiAnalysisError('Previše Gemini provera je u toku. Pokušajte kasnije.', 429, 'GEMINI_BUSY');
+
+    const input: AnalysisRequest = { analysisType: 'FREE', match: context.match, prediction: context.prediction,
+      odds: context.odds, confidence: 0, fixtureId: context.candidateId, date: context.kickoffAt.slice(0, 10),
+      league: context.league, homeTeam: stats.homeTeam, awayTeam: stats.awayTeam };
+    const task = (async () => {
+      const deadline = now() + (options.budgetMs ?? GEMINI_GENERATION_BUDGET_MS);
+      let attempts = 0;
+      let outputRetryUsed = false;
+      let lastError = new GeminiAnalysisError('Gemini modeli trenutno nisu dostupni.', 503, 'GEMINI_UNAVAILABLE');
+      for (const model of models) {
+        for (let retry = 0; retry < 2 && attempts < GEMINI_MAX_ATTEMPTS && now() < deadline; retry++) {
+          attempts++;
+          try {
+            const result = await requestModel(input, stats, model, deadline, retry > 0, context) as DailyFreeReviewResult;
+            log({ event: 'daily_free_review_generated', model, candidateId: context.candidateId, decision: result.decision, attempts });
+            return { ...result, model };
+          } catch (error) {
+            lastError = error instanceof GeminiAnalysisError ? error : new GeminiAnalysisError('Gemini provera dnevnog FREE predloga nije uspela.', 503, 'GEMINI_UNAVAILABLE');
+            log({ event: 'daily_free_review_failed', model, code: lastError.code, attempt: attempts });
+            if (!lastError.retryable) throw lastError;
+            const sameModelRetry = lastError.code === 'GEMINI_INVALID_DAILY_REVIEW' && retry === 0 && !outputRetryUsed;
+            if (sameModelRetry) outputRetryUsed = true;
+            if (attempts < GEMINI_MAX_ATTEMPTS && (sameModelRetry || models.indexOf(model) < models.length - 1)) {
+              const delay = Math.max(lastError.retryAfterMs, Math.min(1500, 250 * 2 ** (attempts - 1)));
+              if (delay < deadline - now() && delay <= 1500) await sleep(delay);
+              else if (delay > 1500) break;
+            }
+            if (!sameModelRetry) break;
+          }
+        }
+        if (attempts >= GEMINI_MAX_ATTEMPTS || now() >= deadline) break;
+      }
+      throw lastError;
+    })().then(result => {
+      if (freeReviewCache.size >= 120) freeReviewCache.delete(freeReviewCache.keys().next().value!);
+      freeReviewCache.set(key, { expiresAt: now() + 20 * 60_000, result });
+      return result;
+    }).finally(() => { if (freeReviewPending.get(key) === task) freeReviewPending.delete(key); });
+    freeReviewPending.set(key, task);
+    const result = await task;
+    return { ...result, source: 'gemini' as const, aiCacheHit: false };
+  }
+  return { generateSportsAnalysis, generateProtectedSportsAnalysis, generateDailyFreeReview };
 }
 
 const service = createGeminiAnalysisService();
 export const generateSportsAnalysis = service.generateSportsAnalysis;
 export const generateProtectedSportsAnalysis = service.generateProtectedSportsAnalysis;
+export const generateDailyFreeReview = service.generateDailyFreeReview;

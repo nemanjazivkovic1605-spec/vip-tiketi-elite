@@ -16,7 +16,8 @@ const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 const finished = (status?: TicketStatus) => [TicketStatus.WON, TicketStatus.LOST, TicketStatus.REFUND].includes(status!);
 const stateRef = (db: Firestore, date: string) => db.collection('dailyAutomation').doc(`products-${date}`);
 const reference = (db: Firestore, path: string) => db.doc(path);
-const writesAllowed = () => !process.env.VERCEL_ENV || process.env.VERCEL_ENV === 'production' || Boolean(process.env.FIRESTORE_EMULATOR_HOST);
+const writesAllowed = () => process.env.VERCEL_ENV !== 'preview'
+  && (!process.env.VERCEL_ENV || process.env.VERCEL_ENV === 'production' || Boolean(process.env.FIRESTORE_EMULATOR_HOST));
 export const productMatchFingerprint = (match: Match, date: string) => createHash('sha256').update(JSON.stringify([
   match.id, match.homeTeam, match.awayTeam, match.league, match.eventDate || date, match.eventTime || match.time, match.prediction,
 ])).digest('hex');
