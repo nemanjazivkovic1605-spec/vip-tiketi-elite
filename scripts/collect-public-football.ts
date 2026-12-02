@@ -1,6 +1,7 @@
 import { loadOpenPublicDatasets } from '../server/publicFootball/sync.js';
 import { COLLECTOR_BACKFILL_DAYS, COLLECTOR_LOOKAHEAD_DAYS, filterStaleCollectorDatasets, shouldWritePublicCollector, validateCollectorFreshness } from '../server/publicFootball/collector.js';
 import { addDays, localDate } from '../server/sportsApi.js';
+import { collectorSourcePolicy } from '../server/footballAnalytics/sourceRegistry.js';
 
 const baseUrl = process.env.ELITE_COLLECTOR_URL || 'https://eliteviptips.com/api/football-analytics';
 const audience = 'https://eliteviptips.com/api/football-analytics';
