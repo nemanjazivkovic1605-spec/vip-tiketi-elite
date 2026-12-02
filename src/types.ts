@@ -176,6 +176,9 @@ export interface User {
   vipAccess?: boolean;
   vipApproved?: boolean;
   vipStatus?: 'inactive' | 'pending' | 'approved' | 'removed' | 'blocked' | 'expired';
+  dailyTipsApproved?: boolean;
+  dailyTipsApprovedAt?: string | null;
+  dailyTipsApprovedBy?: string | null;
   approved?: boolean;
   vipExpiresAt?: string | null;
   vip_expires_at?: string | null;
@@ -269,11 +272,12 @@ export interface AppSettings {
   instagramLink: string;
   viberLink: string;
   contactEmail: string;
-  dailyFreeLimit: 3 | 4 | 5;
+  dailyFreeLimit: 3 | 4 | 5 | 6;
   safePickAccess: 'FREE' | 'LOCKED';
 }
 
 export type DailyAnalysisAccess = 'FREE' | 'VIP';
+export type DailyFreeVisibility = 'PUBLIC_FULL' | 'PUBLIC_PICK' | 'APPROVED';
 export type DailyAnalysisSource = 'api-football' | 'api-basketball' | 'football-data.org' | 'TheSportsDB' | 'OpenLigaDB' | 'the-odds-api' | 'manual';
 export type DailyAnalysisSport = 'football' | 'basketball';
 export type DailyAnalysisRiskLevel = 'LOW' | 'MEDIUM' | 'HIGH';
@@ -284,6 +288,9 @@ export interface DailyAnalysisItem {
   id: string;
   type?: DailyAnalysisAccess;
   locked?: boolean;
+  freeVisibility?: DailyFreeVisibility;
+  freeSlot?: number;
+  analysisLocked?: boolean;
   source: DailyAnalysisSource;
   sport?: DailyAnalysisSport;
   status?: DailyAnalysisStatus;

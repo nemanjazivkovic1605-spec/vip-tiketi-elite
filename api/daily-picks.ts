@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { initAdminDb, sendJson } from '../server/worldCupAutomation.js';
 import { isAdminRequest, isCronRequest } from '../server/adminAuth.js';
 import { loadDailyCandidates } from '../server/dailyPickProvider.js';
-import { dailyReservation, publicationSlots, publishDailyCandidates, selectDailyPublicationCandidates } from '../server/dailyPublication.js';
+import { dailyReservation, isDailyFreeAutoPublishEnabled, planDailyPublicationDryRun, publicationSlots, publishDailyCandidates } from '../server/dailyPublication.js';
 import { addDays, localDate, numberSetting, validDate } from '../server/sportsApi.js';
 import { loadAdminDailyProposals } from '../server/dailyProposalProvider.js';
 import { saveDailyProposals } from '../server/dailyProposalsStore.js';
@@ -45,6 +45,7 @@ export default async function handler(request: IncomingMessage, response: Server
     const products = await runProductPublication(db, requestedDate || today, dryRun, new Date(), Math.min(deadline, Date.now() + 120000))
       .catch(() => ({ date: requestedDate || today, saved: 0, failed: 1, error: 'Elite/Safe objava trenutno nije dostupna. Provera singlova se nastavlja.' }));
     if (url.searchParams.get('mode') === 'products') return sendJson(response, (products as any).failed ? 502 : 200, products);
+    const dailyFreeLimit = (await db.collection('settings').doc('site').get()).data()?.dailyFreeLimit;
     for (const date of dates) {
       if (Date.now() >= deadline - 5000) {
         results.push({ date, saved: 0, failed: 1, error: 'Dostignut je vremenski budzet. Preostala dnevna mesta ostaju slobodna za sledece pokretanje.' });
@@ -55,21 +56,28 @@ export default async function handler(request: IncomingMessage, response: Server
       ]);
       const reserved = new Map<string, any>((manifest.data()?.published || []).map((item: any) => [item.id, item]));
       existing.docs.forEach((doc) => reserved.set(doc.id, dailyReservation(doc.id, doc.data() as any)));
-      if (!publicationSlots([...reserved.values()]).length) {
+      if (!publicationSlots([...reserved.values()], dailyFreeLimit).length) {
         results.push({ date, saved: 0, fetched: 0, skippedManualOverride: existing.docs.filter((doc) => doc.data().manualOverride).length, message: 'Dnevni predlozi su već objavljeni.' });
         continue;
       }
       try {
         const data = await loadDailyCandidates(date, new Date(), deadline);
         if (dryRun) {
-          const picks = selectDailyPublicationCandidates(date, data.candidates, [...reserved.values()]);
+          const allowFreeAutoPublish = isDailyFreeAutoPublishEnabled();
+          const plan = planDailyPublicationDryRun(date, data.candidates, [...reserved.values()], new Date(), dailyFreeLimit,
+            allowFreeAutoPublish);
           results.push({ date, saved: 0, fixtures: data.fixtures, upcoming: data.upcoming, oddsPages: data.oddsPages,
-            warnings: data.warnings, picks, plannedWrites: picks.length ? picks.length * 4 + 2 : 0 });
+            warnings: [...data.warnings, ...(allowFreeAutoPublish ? []
+              : ['Automatska objava FREE tipova je isključena; FREE predlozi su samo simulacija i neće biti upisani.'])],
+            dailyFreeAutoPublishEnabled: allowFreeAutoPublish,
+            dailyFreeReviewAudit: data.dailyFreeReviewAudit, ...plan });
           continue;
         }
         const published = await publishDailyCandidates(db, date, data.candidates);
         const result = { date, ...published, fixtures: data.fixtures, upcoming: data.upcoming,
-          oddsPages: data.oddsPages, oddsPagesTotal: data.oddsPagesTotal, warnings: data.warnings };
+          oddsPages: data.oddsPages, oddsPagesTotal: data.oddsPagesTotal,
+          warnings: [...data.warnings, ...(process.env.DAILY_FREE_AUTO_PUBLISH_ENABLED === 'true' ? []
+            : ['Automatska objava FREE tipova je isključena; predlozi čekaju kontrolisano odobrenje.'])] };
         results.push(result);
         await db.collection('automationLogs').add({ action: 'daily-seed', ...result, createdAt: new Date().toISOString() });
       } catch (error) {

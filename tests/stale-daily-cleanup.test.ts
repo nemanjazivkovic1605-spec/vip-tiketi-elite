@@ -7,15 +7,16 @@ const documents = () => new Map<string, Record<string, any>>([
   [`dailyAnalyses/${id}`, { date: '2026-06-17', status: 'PENDING_REVIEW', enabled: true, hidden: false }],
   [`tickets/daily-${id}`, { status: 'PENDING' }], [`publicTickets/daily-${id}`, { status: 'PENDING' }],
   [`publicDailyAnalyses/${id}`, { locked: true }],
+  [`approvedFreeDailyAnalyses/${id}`, { access: 'FREE' }],
 ]);
 
 test('stale cleanup deletes only old visible unresolved daily picks and their active projections', () => {
   const plan = planStaleDailyCleanup(id, documents(), before);
   assert.equal(plan.protectedHistory, false);
-  assert.equal(plan.operations.length, 4);
+  assert.equal(plan.operations.length, 5);
   assert.ok(plan.operations.every((operation) => operation.action === 'delete'));
   assert.ok(plan.operations.every((operation) => !operation.path.startsWith('publicStats')));
-  assert.equal(staleDailyPaths(id).length, 6);
+  assert.equal(staleDailyPaths(id).length, 7);
 });
 
 test('cleanup keeps current, future, hidden and completed analyses', () => {

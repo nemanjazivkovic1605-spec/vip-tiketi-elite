@@ -1,5 +1,42 @@
 {
-  "indexes": [],
+  "indexes": [
+    {
+      "collectionGroup": "dailyAnalyses",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "date", "order": "ASCENDING" },
+        { "fieldPath": "access", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "freeDailyAnalyses",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "date", "order": "ASCENDING" },
+        { "fieldPath": "publicProjectionVersion", "order": "ASCENDING" },
+        { "fieldPath": "sanitizedProjection", "order": "ASCENDING" },
+        { "fieldPath": "freeVisibility", "order": "ASCENDING" },
+        { "fieldPath": "access", "order": "ASCENDING" },
+        { "fieldPath": "type", "order": "ASCENDING" },
+        { "fieldPath": "enabled", "order": "ASCENDING" },
+        { "fieldPath": "hidden", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "approvedFreeDailyAnalyses",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "date", "order": "ASCENDING" },
+        { "fieldPath": "publicProjectionVersion", "order": "ASCENDING" },
+        { "fieldPath": "sanitizedProjection", "order": "ASCENDING" },
+        { "fieldPath": "freeVisibility", "order": "ASCENDING" },
+        { "fieldPath": "access", "order": "ASCENDING" },
+        { "fieldPath": "type", "order": "ASCENDING" },
+        { "fieldPath": "enabled", "order": "ASCENDING" },
+        { "fieldPath": "hidden", "order": "ASCENDING" }
+      ]
+    }
+  ],
   "fieldOverrides": [
     {
       "collectionGroup": "historyImportRuns",

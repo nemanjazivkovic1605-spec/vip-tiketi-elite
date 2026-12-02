@@ -53,7 +53,7 @@ export function useAuth() {
     return refreshedUser;
   }, []);
 
-  const { isApproved, isVerified, canAccessVip, canAccessFree, isAdmin } = getUserAccess(user);
+  const { isApproved, isVerified, canAccessVip, canAccessFree, canAccessDailyTips, isAdmin } = getUserAccess(user);
 
   return {
     user,
@@ -62,6 +62,7 @@ export function useAuth() {
     isApproved,
     isVerified,
     canAccessFree,
+    canAccessDailyTips,
     canAccessVip,
     login,
     register,

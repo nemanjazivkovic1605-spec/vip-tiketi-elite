@@ -28,7 +28,7 @@ const undefinedFree = (value: unknown): void => {
   else if (value && Object.getPrototypeOf(value) === Object.prototype) Object.values(value).forEach(undefinedFree);
 };
 
-test('wide odds discovery supplies one FREE and two VIP singles without inventing statistics or analysis', async () => {
+test('wide odds discovery keeps market-only picks out of FREE slots when verified analysis is unavailable', async () => {
   const previous = globalThis.fetch;
   const env = { ODDS_API_KEY: process.env.ODDS_API_KEY, API_FOOTBALL_ENABLED: process.env.API_FOOTBALL_ENABLED, FOOTBALL_DATA_API_KEY: process.env.FOOTBALL_DATA_API_KEY };
   process.env.ODDS_API_KEY = 'unit-shared-market-only';
@@ -47,22 +47,21 @@ test('wide odds discovery supplies one FREE and two VIP singles without inventin
     assert.ok(data.candidates.length >= 3);
     assert.ok(data.candidates.every(pick => pick.analysisSource === 'market-odds' && pick.confidence === undefined && !pick.analysis && !pick.reasoning));
     const picks = selectDailyPublicationCandidates(date, data.candidates, [], now);
-    assert.deepEqual(picks.map(pick => pick.access), ['FREE', 'FREE', 'FREE', 'VIP']);
-    assert.equal(new Set(picks.map(pick => pick.fixtureId)).size, 4);
-    assert.equal(new Set(picks.map(pick => pick.marketCategory)).size, 3);
-    assert.equal(picks[0].odds, 1.8, 'market-only ranking targets a moderate real price, not the shortest possible quote');
+    assert.deepEqual(picks.map(pick => pick.access), ['VIP', 'VIP']);
+    assert.equal(new Set(picks.map(pick => pick.fixtureId)).size, 2);
+    assert.equal(new Set(picks.map(pick => pick.marketCategory)).size, 2);
     for (const pick of picks) assert.equal(pick.odds, ({ '1': 1.8, 'Over 2.5': 2.1, 'Under 3.5': 1.6 } as Record<string, number>)[pick.prediction]);
     const db = new MemoryFirestore();
-    assert.equal((await publishDailyCandidates(db as any, date, data.candidates, now)).saved, 4);
+    assert.equal((await publishDailyCandidates(db as any, date, data.candidates, now, { allowFreeAutoPublish: true })).saved, 2);
     for (const [path, value] of db.documents) {
       undefinedFree(value);
       if (path.startsWith('publicDailyAnalyses/')) {
         assert.equal(value.locked, true); assert.equal(value.prediction, undefined); assert.equal(value.odds, undefined); assert.equal(value.analysis, undefined);
       }
     }
-    assert.equal([...db.documents.keys()].filter(path => path.startsWith('freeDailyAnalyses/')).length, 3);
-    assert.equal([...db.documents.keys()].filter(path => path.startsWith('publicDailyAnalyses/')).length, 1);
-    assert.equal((await publishDailyCandidates(db as any, date, data.candidates, now)).saved, 0);
+    assert.equal([...db.documents.keys()].filter(path => path.startsWith('freeDailyAnalyses/')).length, 0);
+    assert.equal([...db.documents.keys()].filter(path => path.startsWith('publicDailyAnalyses/')).length, 2);
+    assert.equal((await publishDailyCandidates(db as any, date, data.candidates, now, { allowFreeAutoPublish: true })).saved, 0);
     await loadDailyCandidates(date, now);
     assert.equal(oddsCalls, 1, 'daily/product-compatible discovery shares the same cached quote request');
   } finally {

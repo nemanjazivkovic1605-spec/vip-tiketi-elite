@@ -29,6 +29,7 @@ import { MembershipStatus, type AdminNotification, type User, type VipPackage } 
 import { sendWelcomeEmail } from './welcomeEmailService';
 import { resendEmailService } from './resendEmailService';
 import { withTimeout } from '../utils/async';
+import { validateDailyTipsApprovalChange } from '../utils/dailyTipsApproval';
 
 const TRUSTED_ADMIN_EMAILS = ['nemanjazivkovic1605@gmail.com'];
 const AUTH_REQUEST_TIMEOUT_MS = 12000;
@@ -223,6 +224,9 @@ const mapUserDoc = (firebaseUser: FirebaseUser | null, data: DocumentData, uid: 
     vipAccess,
     vipApproved,
     vipStatus: data.vipStatus || (isAdmin || hasActiveVip ? 'approved' : accountStatus === 'blocked' ? 'blocked' : 'inactive'),
+    dailyTipsApproved: isAdmin || data.dailyTipsApproved === true,
+    dailyTipsApprovedAt: toIsoString(data.dailyTipsApprovedAt) || null,
+    dailyTipsApprovedBy: data.dailyTipsApprovedBy || null,
     approved: isAdmin || data.approved === true || hasActiveVip,
     vipExpiresAt: vipExpiresAt || null,
     vip_expires_at: vipExpiresAt || null,
@@ -259,6 +263,7 @@ const initialUserPayload = (firebaseUser: FirebaseUser, displayName?: string) =>
     membershipStatus: isAdmin ? MembershipStatus.APPROVED : MembershipStatus.FREE,
     plan: plan.id, vipAccess: isAdmin, vipApproved: isAdmin, vipStatus: isAdmin ? 'approved' : 'inactive',
     approved: isAdmin, emailVerified: isAdmin || firebaseUser.emailVerified,
+    dailyTipsApproved: false,
     vipExpiresAt: isAdmin ? getExpiryDate(3650) : null, vip_expires_at: isAdmin ? getExpiryDate(3650) : null,
     approvedAt: isAdmin ? serverTimestamp() : null, approvedBy: isAdmin ? email : null,
     adminNote: '', createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
@@ -543,6 +548,21 @@ export const authService = {
       accountStatus: 'active',
       ...getFreePlanPayload(),
       updatedAt: serverTimestamp(),
+    });
+  },
+
+  setDailyTipsApproval: async (user: User, approved: boolean, adminEmail?: string | null) => {
+    if (!user.id?.trim()) throw new Error('DAILY_TIPS_USER_NOT_FOUND');
+    await runTransaction(db, async (transaction) => {
+      const userRef = doc(db, 'users', user.id);
+      const snapshot = await transaction.get(userRef);
+      validateDailyTipsApprovalChange(snapshot.exists() ? snapshot.data() : undefined, approved);
+      transaction.update(userRef, {
+        dailyTipsApproved: approved,
+        dailyTipsApprovedAt: serverTimestamp(),
+        dailyTipsApprovedBy: adminEmail || auth.currentUser?.email || null,
+        updatedAt: serverTimestamp(),
+      });
     });
   },
 

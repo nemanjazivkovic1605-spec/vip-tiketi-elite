@@ -28,6 +28,7 @@ import { evaluateImportedMatchPrediction } from '../../utils/predictionResults';
 import { createDailyPublicationMeta, dailyPublicationMetaFromInput, formatDailyPublishedAt, getDailyPublicationInputValue, getDailyPublicationMeta, getKickoffTime } from '../../utils/dailyPublication';
 import { isFinishedDailyAnalysisStatus, isVisibleInAdminActiveDailyList } from '../../utils/dailyLifecycle';
 import { formatLeagueName } from '../../utils/leagueMapper';
+import { dailyTipsApprovalMessage } from '../../utils/dailyTipsApproval';
 
 const tipOptions = ['1', 'X', '2', '1X', 'X2', 'GG', '3+', '7+', 'Over 2.5', 'Under 2.5', '1. poluvreme GG', '2. poluvreme GG', '1+ prvo', '2+ drugo', 'tim daje gol'];
 const dailyPredictionOptions = ['1', 'X', '2', '1X', 'X2', 'GG', '2+', '3+', 'Over 1.5', 'Over 2.5', 'Over poeni', 'Handicap favorit'];
@@ -105,6 +106,7 @@ export default function AdminDashboard() {
   const [dailyAnalyses, setDailyAnalyses] = useState<DailyAnalysisItem[]>([]);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [dailyPullMessage, setDailyPullMessage] = useState('');
+  const [dailyTipsApprovalMessageText, setDailyTipsApprovalMessageText] = useState('');
   const [dailyPullLoadingDate, setDailyPullLoadingDate] = useState('');
   const [dailyAiLoadingId, setDailyAiLoadingId] = useState('');
   const [dailyResultLoadingId, setDailyResultLoadingId] = useState('');
@@ -1015,6 +1017,21 @@ export default function AdminDashboard() {
     await refreshData();
   };
 
+  const handleDailyTipsApproval = async (userToUpdate: User) => {
+    const approved = !userToUpdate.dailyTipsApproved;
+    setDailyTipsApprovalMessageText('');
+    try {
+      await authService.setDailyTipsApproval(userToUpdate, approved, user?.email);
+      setDailyTipsApprovalMessageText(approved ? 'Pristup FREE analizama je odobren.' : 'Pristup FREE analizama je uklonjen.');
+      await refreshData();
+    } catch (error) {
+      const code = error && typeof error === 'object' && 'code' in error
+        ? (error as { code?: unknown }).code
+        : error instanceof Error ? error.message : undefined;
+      setDailyTipsApprovalMessageText(dailyTipsApprovalMessage(code, approved));
+    }
+  };
+
   const handleActivateUserPlan = async (userToActivate: User, planId: 'silver_7' | 'gold_30' | 'elite_90') => {
     await authService.activatePlan(userToActivate, planId, user?.email);
     await refreshData();
@@ -1793,6 +1810,12 @@ export default function AdminDashboard() {
                        </div>
                     </div>
 
+                    {dailyTipsApprovalMessageText && (
+                      <p role="status" aria-live="polite" className="mb-4 rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-neutral-200">
+                        {dailyTipsApprovalMessageText}
+                      </p>
+                    )}
+
                     <div className="glass mb-6 rounded-3xl border-white/5 p-4">
                       <input
                         value={userSearch}
@@ -1864,6 +1887,7 @@ export default function AdminDashboard() {
                                   <td className="px-6 py-4">
                                      <div className="grid min-w-[520px] grid-cols-2 gap-2 xl:grid-cols-3">
                                         <button disabled={u.emailVerified} onClick={() => handleVerifyUser(u)} className="rounded-xl bg-green-500/10 px-3 py-2 text-[10px] font-black uppercase tracking-widest text-green-400 hover:bg-green-500/20 disabled:cursor-not-allowed disabled:opacity-35">Verifikuj nalog</button>
+                                        <button disabled={!u.emailVerified || u.accountStatus === 'blocked' || u.status === 'blocked' || u.isAdmin || u.role === 'admin'} onClick={() => handleDailyTipsApproval(u)} className={`rounded-xl px-3 py-2 text-[10px] font-black uppercase tracking-widest disabled:cursor-not-allowed disabled:opacity-35 ${u.dailyTipsApproved ? 'bg-orange-500/10 text-orange-300 hover:bg-orange-500/20' : 'bg-blue-500/10 text-blue-300 hover:bg-blue-500/20'}`}>{u.dailyTipsApproved ? 'Ukini FREE analize' : 'Odobri FREE analize'}</button>
                                         <button onClick={() => handleSetFreeUser(u)} className="rounded-xl bg-white/5 px-3 py-2 text-[10px] font-black uppercase tracking-widest text-neutral-300 hover:bg-white/10">Free</button>
                                         <button onClick={() => handleUpdateUserStatus(u.id, MembershipStatus.APPROVED)} className="rounded-xl bg-green-500/10 px-3 py-2 text-[10px] font-black uppercase tracking-widest text-green-400 hover:bg-green-500/20">Odobri VIP</button>
                                         <button onClick={() => handleRemoveVip(u)} className="rounded-xl bg-orange-500/10 px-3 py-2 text-[10px] font-black uppercase tracking-widest text-orange-300 hover:bg-orange-500/20">Ukini VIP</button>
@@ -2905,6 +2929,7 @@ export default function AdminDashboard() {
                                 <option value={3}>3 objave</option>
                                 <option value={4}>4 objave</option>
                                 <option value={5}>5 objava</option>
+                                <option value={6}>6 objava</option>
                               </select>
                             </label>
                             <div>

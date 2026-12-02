@@ -1,4 +1,5 @@
 import type { DailyAnalysisItem } from '../src/types.js';
+import { freeVisibilityForSlot } from '../src/utils/dailyFreeProjection.js';
 import { isFreshOddsTimestamp } from './oddsPolicy.js';
 
 export type Fixture = {
@@ -32,7 +33,21 @@ type TeamStats = {
     };
   };
 };
-export type Candidate = DailyAnalysisItem & { selectionScore: number; bookmaker: string; oddsUpdatedAt?: string };
+export type Candidate = DailyAnalysisItem & {
+  selectionScore: number;
+  bookmaker: string;
+  oddsUpdatedAt?: string;
+  dataQualityScore?: number;
+  dailyFreeReviewStatus?: 'accepted' | 'rejected' | 'unavailable';
+};
+
+export type DailyFreeOddsRange = { min: number; max: number; valid: boolean };
+export function getDailyFreeOddsRange(env: NodeJS.ProcessEnv = process.env): DailyFreeOddsRange {
+  const min = env.DAILY_FREE_ODDS_MIN === undefined ? 1.4 : Number(env.DAILY_FREE_ODDS_MIN);
+  const max = env.DAILY_FREE_ODDS_MAX === undefined ? 1.5 : Number(env.DAILY_FREE_ODDS_MAX);
+  const valid = Number.isFinite(min) && Number.isFinite(max) && min > 1 && max >= min && max <= 100;
+  return { min, max, valid };
+}
 
 export const isUpcomingFixture = (fixture: Fixture, now: Date, leadMinutes = 30) =>
   fixture.fixture?.status?.short === 'NS'
@@ -135,7 +150,7 @@ export function buildCandidates(fixture: Fixture, odds: Odds[], model: Predictio
   const text = `Za mec ${fixture.teams.home.name} - ${fixture.teams.away.name} izdvojen je tip ${prediction}, uz modelsku procenu ${confidence}%. ${basis} Dostupna kvota iznosi ${offer.value.toFixed(2)}. Procena modela ne garantuje ishod; kvota se moze promeniti do pocetka utakmice.`;
   return [{
     id: `${fixture.sourceProvider || 'api-football'}-${fixture.providerId || fixture.fixture.id}`, source: fixture.sourceProvider || 'api-football', sport: 'football', fixtureId: fixture.fixture.id,
-    ...(fixture.providerId ? { providerFixtureId: fixture.providerId, oddsProvider: 'The Odds API' } : {}),
+    ...(fixture.providerId ? { providerFixtureId: fixture.providerId, oddsProvider: 'The Odds API' } : { oddsProvider: 'API-Football' }),
     kickoffAt: fixture.fixture.date, analysisSource: fixture.sourceProvider ? 'model-statistics' : 'api-predictions',
     leagueId: fixture.league.id, league: fixture.league.country ? `${fixture.league.name} · ${fixture.league.country}` : fixture.league.name,
     date, time, kickoffTime: time, matchTime: time,
@@ -154,20 +169,39 @@ export const buildCandidate = (fixture: Fixture, odds: Odds[], model: Prediction
   buildCandidates(fixture, odds, model, now)[0] || null;
 
 // All league IDs are eligible. Diversity prefers a different league before a repeat.
-export function selectDailyPicks(candidates: Candidate[], slots: Array<'FREE' | 'VIP'>): DailyAnalysisItem[] {
+export function selectDailyPicks(
+  candidates: Candidate[], slots: Array<'FREE' | 'VIP'>, existingFreeCount = 0,
+  options: { requireGeminiFreeReview?: boolean; freeOddsRange?: DailyFreeOddsRange } = {},
+): DailyAnalysisItem[] {
+  const range = options.freeOddsRange || getDailyFreeOddsRange();
   const remaining = [...candidates].sort((a, b) => b.selectionScore - a.selectionScore || (b.confidence ?? 0) - (a.confidence ?? 0) || a.id.localeCompare(b.id));
   const usedLeagues = new Set<number>();
   const usedFixtures = new Set<number>();
   const usedMarkets = new Set<string>();
   const picks: DailyAnalysisItem[] = [];
+  let freeCount = Math.max(0, Math.min(6, existingFreeCount));
   for (const access of slots) {
-    const eligible = remaining.filter((item) => !usedFixtures.has(item.fixtureId!) && (access === 'FREE' ? item.odds <= 1.85 : item.odds >= 1.2));
-    const chosen = eligible.find((item) => !usedMarkets.has(item.marketCategory || '') && !usedLeagues.has(item.leagueId!))
-      || eligible.find((item) => !usedMarkets.has(item.marketCategory || '')) || eligible.find((item) => !usedLeagues.has(item.leagueId!)) || eligible[0];
+    if (access === 'FREE' && freeCount >= 6) continue;
+    const eligible = remaining.filter((item) => !usedFixtures.has(item.fixtureId!) && (access === 'FREE'
+      ? range.valid && item.odds >= range.min && item.odds <= range.max
+        && (!options.requireGeminiFreeReview || item.dailyFreeReviewStatus === 'accepted' && item.aiSource === 'gemini' && Boolean(item.freeAnalysis?.trim()))
+      : item.odds >= 1.2));
+    const ordered = access === 'FREE' ? [...eligible].sort((a, b) =>
+      (b.dataQualityScore ?? -1) - (a.dataQualityScore ?? -1)
+      || (a.marketCategory || '').localeCompare(b.marketCategory || '')
+      || a.id.localeCompare(b.id)
+      || a.prediction.localeCompare(b.prediction)) : eligible;
+    const chosen = ordered.find((item) => !usedMarkets.has(item.marketCategory || '') && !usedLeagues.has(item.leagueId!))
+      || ordered.find((item) => !usedMarkets.has(item.marketCategory || '')) || ordered.find((item) => !usedLeagues.has(item.leagueId!)) || ordered[0];
     if (!chosen) continue;
-    const { selectionScore, ...item } = chosen;
-    picks.push({ ...item, access, units: access === 'FREE' ? 3 : 5, sortOrder: picks.length,
-      ...(access === 'FREE' ? { freeAnalysis: item.reasoning } : { vipAnalysis: item.reasoning }),
+    const { selectionScore, dataQualityScore, dailyFreeReviewStatus, ...item } = chosen;
+    const freeSlot = access === 'FREE' ? ++freeCount : undefined;
+    const freeVisibility = freeSlot ? freeVisibilityForSlot(freeSlot) : undefined;
+    const readyFreeItem = access === 'FREE' && options.requireGeminiFreeReview
+      ? { ...item, confidence: undefined, analysis: item.freeAnalysis || '', reasoning: item.freeAnalysis || '' }
+      : item;
+    picks.push({ ...readyFreeItem, access, ...(freeSlot ? { freeSlot, freeVisibility } : {}), units: access === 'FREE' ? 3 : 5, sortOrder: picks.length,
+      ...(access === 'FREE' ? { freeAnalysis: readyFreeItem.freeAnalysis || item.reasoning } : { vipAnalysis: item.reasoning }),
     });
     usedFixtures.add(item.fixtureId!);
     usedLeagues.add(item.leagueId!);

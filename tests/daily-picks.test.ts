@@ -1,12 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { buildCandidate, buildCandidates, isUpcomingFixture, selectDailyPicks, type Fixture, type Odds, type Prediction } from '../server/dailyPickSelection.ts';
-import { applyDailyResult, publicationSlots, publishDailyCandidates } from '../server/dailyPublication.ts';
+import { applyDailyResult, isDailyFreeAutoPublishEnabled, planDailyPublicationDryRun, publicationSlots, publishDailyCandidates } from '../server/dailyPublication.ts';
+import { selectDailyPublicationCandidates } from '../server/dailyPublication.ts';
 import { evaluateFullTimePrediction } from '../src/utils/predictionResults.ts';
 import { isCronRequest } from '../server/adminAuth.ts';
 import { validateFootballRequest } from '../server/footballData.ts';
 import dailyHandler from '../api/daily-picks.ts';
 import { fullTimeFixtureScore, footballDataRegularScore } from '../server/resultScores.ts';
+import { toApprovedFreeDailyProjection, toPublicFreeDailyProjection } from '../src/utils/dailyFreeProjection.ts';
 
 const now = new Date('2099-11-10T08:00:00Z');
 const fixture = (id = 1, league = 912): Fixture => ({
@@ -14,14 +17,17 @@ const fixture = (id = 1, league = 912): Fixture => ({
   league: { id: league, name: 'Regional Division', country: 'Serbia' },
   teams: { home: { id: id * 2, name: `Home ${id}` }, away: { id: id * 2 + 1, name: `Away ${id}` } },
 });
-const odds = (id = 1, value = '1.65'): Odds[] => [{ fixture: { id }, update: now.toISOString(), bookmakers: [{ id: 6, name: 'Example bookmaker', bets: [
+const odds = (id = 1, value = '1.45'): Odds[] => [{ fixture: { id }, update: now.toISOString(), bookmakers: [{ id: 6, name: 'Example bookmaker', bets: [
   { name: 'Double Chance', values: [{ value: 'Home/Draw', odd: value }] },
 ] }] }];
 const model = (id = 1): Prediction => ({
   teams: { home: { id: id * 2 }, away: { id: id * 2 + 1 } },
   predictions: { winner: { id: id * 2 }, win_or_draw: true, percent: { home: '50%', draw: '25%', away: '25%' } },
 });
-const candidate = (id = 1, league = 912) => buildCandidate(fixture(id, league), odds(id), model(id), now)!;
+const candidate = (id = 1, league = 912) => ({ ...buildCandidate(fixture(id, league), odds(id), model(id), now)!,
+  aiSource: 'gemini' as const, dailyFreeReviewStatus: 'accepted' as const, dataQualityScore: 80,
+  freeAnalysis: 'Test-only validated Gemini analysis for an isolated candidate; it makes no claim about a real match.',
+});
 
 // A transactional test store records complete projections and serializes overlapping invocations.
 class MemoryFirestore {
@@ -60,7 +66,7 @@ test('accepts lower leagues and uses the provider prediction and actual bookmake
   const value = candidate();
   assert.equal(value.leagueId, 912);
   assert.equal(value.prediction, '1X');
-  assert.equal(value.odds, 1.65);
+  assert.equal(value.odds, 1.45);
   assert.equal(value.confidence, 75);
   assert.equal(value.date, '2099-11-10');
   assert.equal(value.time, '19:00');
@@ -116,6 +122,82 @@ test('chooses one FREE and two VIP picks with unique fixtures and league diversi
   assert.equal(selectDailyPicks([candidate()], ['FREE', 'VIP', 'VIP']).length, 1);
 });
 
+test('automatic FREE slot requires an accepted Gemini review and the configured real-odds band', () => {
+  const reviewed = candidate();
+  const picks = selectDailyPicks([reviewed], ['FREE'], 0, { requireGeminiFreeReview: true });
+  assert.equal(picks.length, 1);
+  assert.equal(picks[0].aiSource, 'gemini');
+  assert.equal(picks[0].confidence, undefined);
+  assert.equal(picks[0].freeAnalysis, reviewed.freeAnalysis);
+  assert.equal(selectDailyPicks([{ ...reviewed, aiSource: 'fallback' }], ['FREE'], 0, { requireGeminiFreeReview: true }).length, 0);
+  assert.equal(selectDailyPicks([{ ...reviewed, dailyFreeReviewStatus: 'unavailable' }], ['FREE'], 0, { requireGeminiFreeReview: true }).length, 0);
+  assert.equal(selectDailyPicks([{ ...reviewed, odds: 1.51 }], ['FREE'], 0, { requireGeminiFreeReview: true }).length, 0);
+  assert.equal(selectDailyPicks([{ ...reviewed, odds: 1.39 }], ['FREE'], 0, { requireGeminiFreeReview: true }).length, 0);
+});
+
+test('FREE candidates remain previewable but are not written until the server-only publication gate is enabled', async () => {
+  const previous = process.env.DAILY_FREE_AUTO_PUBLISH_ENABLED;
+  delete process.env.DAILY_FREE_AUTO_PUBLISH_ENABLED;
+  try {
+    const values = [candidate(1), candidate(2), candidate(3), candidate(4)];
+    const preview = selectDailyPublicationCandidates('2099-11-10', values, [], now);
+    assert.ok(preview.some((item) => item.access === 'FREE'));
+    assert.equal(isDailyFreeAutoPublishEnabled(), false);
+    const plan = planDailyPublicationDryRun('2099-11-10', values, [], now, undefined, isDailyFreeAutoPublishEnabled());
+    assert.ok(plan.picks.some((item) => item.access === 'FREE'));
+    assert.equal(plan.gatedFreePicks, plan.picks.filter((item) => item.access === 'FREE').length);
+    const writableVip = plan.picks.filter((item) => item.access === 'VIP').length;
+    assert.equal(plan.plannedWrites, writableVip ? writableVip * 4 + 2 : 0);
+    const db = new MemoryFirestore();
+    const result = await publishDailyCandidates(db as any, '2099-11-10', values, now);
+    assert.equal(result.saved, 2);
+    assert.equal([...db.documents.values()].filter((item: any) => item.access === 'FREE').length, 0);
+    assert.equal([...db.documents.values()].filter((item: any) => item.access === 'VIP').length, 2);
+  } finally {
+    if (previous === undefined) delete process.env.DAILY_FREE_AUTO_PUBLISH_ENABLED;
+    else process.env.DAILY_FREE_AUTO_PUBLISH_ENABLED = previous;
+  }
+});
+
+test('daily FREE automation gate only opens for the exact server-side true value', () => {
+  const previous = process.env.DAILY_FREE_AUTO_PUBLISH_ENABLED;
+  try {
+    for (const value of [undefined, 'false', 'TRUE', '1', ' true ']) {
+      if (value === undefined) delete process.env.DAILY_FREE_AUTO_PUBLISH_ENABLED;
+      else process.env.DAILY_FREE_AUTO_PUBLISH_ENABLED = value;
+      assert.equal(isDailyFreeAutoPublishEnabled(), false);
+    }
+    process.env.DAILY_FREE_AUTO_PUBLISH_ENABLED = 'true';
+    assert.equal(isDailyFreeAutoPublishEnabled(), true);
+  } finally {
+    if (previous === undefined) delete process.env.DAILY_FREE_AUTO_PUBLISH_ENABLED;
+    else process.env.DAILY_FREE_AUTO_PUBLISH_ENABLED = previous;
+  }
+});
+
+test('assigns the six FREE access slots without exposing protected analysis', () => {
+  const values = Array.from({ length: 8 }, (_, index) => ({ ...candidate(index + 1), freeAnalysis: undefined,
+    reasoning: `Private reasoning ${index + 1}` }));
+  const selected = selectDailyPicks(values, Array.from({ length: 6 }, () => 'FREE' as const));
+  assert.deepEqual(selected.map((item) => item.freeVisibility), ['PUBLIC_FULL', 'PUBLIC_PICK', 'PUBLIC_PICK', 'APPROVED', 'APPROVED', 'APPROVED']);
+  const publicFull = toPublicFreeDailyProjection(selected[0]);
+  const publicPick = toPublicFreeDailyProjection(selected[1]);
+  const approvedProjection = toApprovedFreeDailyProjection({ ...selected[3], vipAnalysis: 'VIP only content' });
+  const privateOnly = toPublicFreeDailyProjection(selected[3]);
+  assert.equal(publicFull.freeAnalysis, 'Private reasoning 1');
+  assert.equal(publicPick.prediction, selected[1].prediction);
+  assert.equal('freeAnalysis' in publicPick, false);
+  assert.equal('reasoning' in publicPick, false);
+  assert.equal(privateOnly, null);
+  assert.equal('homeFormPercent' in publicPick, false);
+  assert.equal(approvedProjection.freeAnalysis, 'Private reasoning 4');
+  assert.equal('vipAnalysis' in approvedProjection, false);
+  assert.equal(approvedProjection.sanitizedProjection, true);
+  assert.equal('confidence' in approvedProjection, false);
+  assert.equal('confidence' in publicFull, false);
+  assert.equal(selectDailyPicks(values, Array.from({ length: 7 }, () => 'FREE' as const)).length, 6);
+});
+
 test('goal and BTTS markets require real averages, real odds and positive model value', () => {
   const prediction = model();
   for (const team of [prediction.teams!.home!, prediction.teams!.away!]) team.league = {
@@ -147,11 +229,12 @@ test('VIP slots reject prices below 1.20 and prefer different available market c
 
 test('publishes consistent private, FREE and locked public projections atomically', async () => {
   const db = new MemoryFirestore();
-  const result = await publishDailyCandidates(db as any, '2099-11-10', Array.from({ length: 6 }, (_, index) => candidate(index + 1)), now);
+  const result = await publishDailyCandidates(db as any, '2099-11-10', Array.from({ length: 6 }, (_, index) => candidate(index + 1)), now, { allowFreeAutoPublish: true });
   assert.equal(result.saved, 5);
   const freeAnalysis = [...db.documents].find(([path]) => path.startsWith('freeDailyAnalyses/'))?.[1];
   assert.equal(freeAnalysis.access, 'FREE');
   assert.equal(freeAnalysis.vipAnalysis, undefined);
+  assert.equal(freeAnalysis.sanitizedProjection, true);
   assert.equal(freeAnalysis.publishedAt, now.toISOString());
   const vipId = [...db.documents].find(([path]) => path.startsWith('publicDailyAnalyses/'))?.[0].split('/')[1];
   const vip = db.documents.get(`publicDailyAnalyses/${vipId}`);
@@ -163,10 +246,42 @@ test('publishes consistent private, FREE and locked public projections atomicall
   assert.notEqual(db.documents.get(`tickets/daily-${vipId}`).matches[0].prediction, '');
 });
 
+test('daily publication supports a configured six FREE limit and gives only first three public picks', async () => {
+  const db = new MemoryFirestore();
+  db.documents.set('settings/site', { dailyFreeLimit: 6 });
+  const result = await publishDailyCandidates(db as any, '2099-11-10', Array.from({ length: 10 }, (_, index) => candidate(index + 1)), now, { allowFreeAutoPublish: true });
+  assert.equal(result.saved, 8);
+  const free = [...db.documents].filter(([path]) => path.startsWith('dailyAnalyses/'))
+    .map(([, item]) => item).filter((item) => item.access === 'FREE').sort((a, b) => a.freeSlot - b.freeSlot);
+  assert.equal(free.length, 6);
+  assert.deepEqual(free.map((item) => item.freeVisibility), ['PUBLIC_FULL', 'PUBLIC_PICK', 'PUBLIC_PICK', 'APPROVED', 'APPROVED', 'APPROVED']);
+  for (const item of free.slice(1, 3)) {
+    const projection = db.documents.get(`freeDailyAnalyses/${item.id}`);
+    assert.equal(projection.freeAnalysis, undefined);
+    assert.equal(projection.confidence, undefined);
+  }
+  for (const item of free.slice(3)) assert.equal(db.documents.has(`freeDailyAnalyses/${item.id}`), false);
+});
+
+test('daily dry-run includes six FREE recommendations but excludes them from writes while the gate is closed', () => {
+  const candidates = Array.from({ length: 8 }, (_, index) => candidate(index + 1, 100 + index));
+  const plan = planDailyPublicationDryRun('2099-11-10', candidates, [], now, 6, false);
+  assert.equal(plan.picks.filter((item) => item.access === 'FREE').length, 6);
+  assert.equal(plan.gatedFreePicks, 6);
+  assert.equal(plan.plannedWrites, plan.picks.filter((item) => item.access === 'VIP').length * 4 + 2);
+});
+
+test('daily picks API preflight and dry-run both honor the configured FREE limit', () => {
+  const route = readFileSync(new URL('../api/daily-picks.ts', import.meta.url), 'utf8');
+  assert.match(route, /const dailyFreeLimit = \(await db\.collection\('settings'\)\.doc\('site'\)\.get\(\)\)\.data\(\)\?\.dailyFreeLimit/);
+  assert.match(route, /publicationSlots\(\[\.\.\.reserved\.values\(\)\], dailyFreeLimit\)/);
+  assert.match(route, /planDailyPublicationDryRun\([\s\S]*?dailyFreeLimit/);
+});
+
 test('overlapping executions do not duplicate or replace existing published picks', async () => {
   const db = new MemoryFirestore();
   const values = [candidate(1), candidate(2), candidate(3), candidate(4)];
-  const runs = await Promise.all([publishDailyCandidates(db as any, '2099-11-10', values, now), publishDailyCandidates(db as any, '2099-11-10', values, now)]);
+  const runs = await Promise.all([publishDailyCandidates(db as any, '2099-11-10', values, now, { allowFreeAutoPublish: true }), publishDailyCandidates(db as any, '2099-11-10', values, now, { allowFreeAutoPublish: true })]);
   assert.equal(runs.reduce((sum, run) => sum + run.saved, 0), 4);
   assert.equal([...db.documents.keys()].filter((key) => key.startsWith('dailyAnalyses/')).length, 4);
 });
@@ -174,12 +289,12 @@ test('overlapping executions do not duplicate or replace existing published pick
 test('manual edits, hiding and admin deletion survive the next automatic run', async () => {
   const db = new MemoryFirestore();
   const values = [candidate(1), candidate(2), candidate(3), candidate(4), candidate(5)];
-  await publishDailyCandidates(db as any, '2099-11-10', values, now);
+  await publishDailyCandidates(db as any, '2099-11-10', values, now, { allowFreeAutoPublish: true });
   const edited = db.documents.get('dailyAnalyses/api-football-1');
   db.documents.set('dailyAnalyses/api-football-1', { ...edited, prediction: 'NG', odds: 2.2, manualOverride: true, hidden: true });
   db.documents.delete('dailyAnalyses/api-football-2');
   db.documents.delete('tickets/daily-api-football-2');
-  const repeated = await publishDailyCandidates(db as any, '2099-11-10', values, now);
+  const repeated = await publishDailyCandidates(db as any, '2099-11-10', values, now, { allowFreeAutoPublish: true });
   assert.equal(repeated.saved, 0);
   assert.equal(db.documents.get('dailyAnalyses/api-football-1').prediction, 'NG');
   assert.equal(db.documents.has('dailyAnalyses/api-football-2'), false);
@@ -189,14 +304,14 @@ test('does not overwrite a manually moved match outside the requested date', asy
   const db = new MemoryFirestore();
   const edited = { ...candidate(), date: '2099-11-11', prediction: 'NG', manualOverride: true };
   db.documents.set('dailyAnalyses/api-football-1', edited);
-  const result = await publishDailyCandidates(db as any, '2099-11-10', [candidate()], now);
+  const result = await publishDailyCandidates(db as any, '2099-11-10', [candidate()], now, { allowFreeAutoPublish: true });
   assert.equal(result.saved, 0);
   assert.equal(db.documents.get('dailyAnalyses/api-football-1'), edited);
 });
 
 test('skips a delayed publication after kickoff instead of backdating it', async () => {
   const db = new MemoryFirestore();
-  const result = await publishDailyCandidates(db as any, '2099-11-10', [candidate()], new Date('2099-11-10T18:01:00Z'));
+  const result = await publishDailyCandidates(db as any, '2099-11-10', [candidate()], new Date('2099-11-10T18:01:00Z'), { allowFreeAutoPublish: true });
   assert.equal(result.saved, 0);
   assert.equal(db.documents.size, 0);
 });
@@ -211,7 +326,7 @@ test('manual picks consume the daily slots too', () => {
 
 test('settles from the latest edited prediction and strips VIP text from public history', async () => {
   const db = new MemoryFirestore();
-  await publishDailyCandidates(db as any, '2099-11-10', [candidate(1), candidate(2)], now);
+  await publishDailyCandidates(db as any, '2099-11-10', [candidate(1), candidate(2)], now, { allowFreeAutoPublish: true });
   const original = db.documents.get('dailyAnalyses/api-football-2');
   db.documents.set('dailyAnalyses/api-football-2', { ...original, prediction: 'NG', manualOverride: true });
   assert.equal(await applyDailyResult(db as any, original, { fixtureStatus: 'FT', homeScore: 1, awayScore: 0, finished: true, postponed: false }, evaluateFullTimePrediction as any), true);
@@ -224,7 +339,7 @@ test('settles from the latest edited prediction and strips VIP text from public 
 
 test('does not replace a manual result saved while a provider request was in flight', async () => {
   const db = new MemoryFirestore();
-  await publishDailyCandidates(db as any, '2099-11-10', [candidate()], now);
+  await publishDailyCandidates(db as any, '2099-11-10', [candidate()], now, { allowFreeAutoPublish: true });
   const original = db.documents.get('dailyAnalyses/api-football-1');
   db.documents.set('dailyAnalyses/api-football-1', { ...original, resultManualOverride: true, result: '2:2' });
   assert.equal(await applyDailyResult(db as any, original, { fixtureStatus: 'FT', homeScore: 1, awayScore: 0, finished: true, postponed: false }, evaluateFullTimePrediction as any), false);

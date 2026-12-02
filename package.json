@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "import:history:csv": "tsx scripts/import-historical-tips.ts",
+    "migrate:daily-free-projections": "tsx scripts/migrate-daily-free-projections.ts",
     "football:public": "tsx scripts/public-football.ts",
     "football:public:turso-migrate": "tsx scripts/migrate-public-snapshot-to-turso.ts",
     "analytics:archive": "tsx scripts/football-data-archive.ts",
