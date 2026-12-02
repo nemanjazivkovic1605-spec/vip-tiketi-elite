@@ -615,5 +615,6 @@ test("OpenLigaDB EPL normalization preserves country, UTC kickoff, HT/FT, H2H or
   };
   const analysis = analyzeFromHistory(target, [first, reverse], "all", new Date("2026-12-03T18:00:00.000Z"));
   assert.deepEqual(analysis.h2h.map(match => match.id), ["h2h-reverse", "h2h-first"]);
-  assert.deepEqual(analysis.htft.find(row => row.code === "1/1"), { code: "1/1", denominator: 2, count: 2 });
+  assert.deepEqual(analysis.htft.find(row => row.code === "1/1"), { code: "1/1", denominator: 2, count: 1 });
+  assert.deepEqual(analysis.htft.find(row => row.code === "2/2"), { code: "2/2", denominator: 2, count: 1 });
 });
