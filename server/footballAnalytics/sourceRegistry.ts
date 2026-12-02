@@ -155,7 +155,7 @@ export const DATA_SOURCE_REGISTRY: SourceDefinition[] = [
     dailyLimit: null, monthlyLimit: null, rateLimit: "API: do 60 zahteva/min; za ovaj collector jedan centralni zahtev dnevno i lokalno keširanje",
     freePlanLimit: "Besplatan/keyless javni API", paidPlanLimit: "Nije primenljivo",
     cost: "free-feed", rightsStatus: "confirmed-open", license: "ODbL 1.0; komercijalno javno prikazivanje dozvoljeno uz atribuciju",
-    rights: rights("confirmed", "allowed", "allowed", "allowed", "allowed_with_conditions", ["Atribucija OpenLigaDB (ODbL 1.0)", "ODbL share-alike važi pri preraspodeli izmenjene baze"], "OpenLigaDB (ODbL 1.0)", "https://www.openligadb.de/en/license"),
+    rights: rights("conditional", "allowed_with_conditions", "allowed_with_conditions", "allowed_with_conditions", "allowed_with_conditions", ["Atribucija OpenLigaDB (ODbL 1.0)", "ODbL share-alike važi pri preraspodeli izmenjene baze"], "OpenLigaDB (ODbL 1.0)", "https://www.openligadb.de/en/license"),
     priority: 3, fallback: null,
     qualityNote: "Crowd-sourced bez garancije tačnosti, potpunosti ili ažurnosti; za Englesku je proverena samo Premier League. HT zavisi od utakmice; nema xG. Ne koristiti podatke za grupe i lige izvan potvrđene pokrivenosti.",
     environmentKeys: [], coverageProviders: ["openligadb"], defaultInternalEnabled: true, defaultPublicEnabled: false,
@@ -276,7 +276,7 @@ export function collectorSourcePolicy(id: string, allowedSources = process.env.P
     return { allowed: false, reason: 'Izvor nije uključen u collector allowlistu.' };
   const openLigaEnglandOptIn = id === 'openligadb' && process.env.PUBLIC_FOOTBALL_OPENLIGADB_ENGLAND_ENABLED === 'true';
   if (!(definition.defaultPublicEnabled || openLigaEnglandOptIn) || definition.rights.licenseStatus !== 'confirmed'
-    || definition.rights.publicDisplay !== 'allowed' || definition.rights.commercialUse !== 'allowed'
+    || !(id === 'openligadb' && openLigaEnglandOptIn && definition.rights.publicDisplay === 'allowed_with_conditions' && definition.rights.commercialUse === 'allowed_with_conditions') && (definition.rights.publicDisplay !== 'allowed' || definition.rights.commercialUse !== 'allowed')
     || permissionBlock(definition, 'public'))
     return { allowed: false, reason: 'Prava za javni komercijalni snapshot nisu bezuslovno potvrđena.' };
   return { allowed: true, reason: null };
