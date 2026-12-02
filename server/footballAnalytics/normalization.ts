@@ -278,7 +278,7 @@ export function normalizeOpenLiga(
     league: {
       sourceId: context.leagueId,
       name: context.leagueName,
-      country: "Germany",
+      country: context.country || "Germany",
     },
     season: context.season,
     kickoffAt: new Date(raw.matchDateTimeUTC).toISOString(),

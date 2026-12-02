@@ -578,3 +578,43 @@ test("analytics read routes query stored data without fetching sports APIs or mu
   }
 });
 
+
+test("OpenLigaDB EPL normalization preserves country, UTC kickoff, HT/FT, H2H orientation and Belgrade date", () => {
+  const kickoffAt = "2026-12-03T19:00:00.000Z";
+  const normalized = normalizeOpenLiga({
+    ...raw(90),
+    matchDateTimeUTC: kickoffAt,
+    matchResults: [
+      { resultTypeID: 1, pointsTeam1: 1, pointsTeam2: 0 },
+      { resultTypeID: 2, pointsTeam1: 2, pointsTeam2: 1 },
+    ],
+  }, { ...context, leagueName: "Premier League", country: "England", season: "2026/27" })!;
+  assert.equal(normalized.league.country, "England");
+  assert.equal(normalized.kickoffAt, kickoffAt);
+  assert.equal(belgradeDate(normalized.kickoffAt!), "2026-12-03");
+  assert.equal(
+    new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/Belgrade", hour: "2-digit", minute: "2-digit" }).format(new Date(normalized.kickoffAt!)),
+    "20:00",
+  );
+  assert.deepEqual(normalized.ht, { home: 1, away: 0 });
+  assert.deepEqual(normalized.ft, { home: 2, away: 1 });
+
+  const first = {
+    ...stored(1), id: "h2h-first", leagueId: "premier-league", homeId: "home-id", awayId: "away-id",
+    status: "finished" as const, kickoffAt: "2026-12-01T19:00:00.000Z", observedAt: "2026-12-01T22:00:00.000Z",
+    ht: { home: 1, away: 0 }, ft: { home: 2, away: 1 },
+  };
+  const reverse = {
+    ...stored(2), id: "h2h-reverse", leagueId: "premier-league", homeId: "away-id", awayId: "home-id",
+    status: "finished" as const, kickoffAt: "2026-12-02T19:00:00.000Z", observedAt: "2026-12-02T22:00:00.000Z",
+    ht: { home: 0, away: 1 }, ft: { home: 0, away: 2 },
+  };
+  const target = {
+    ...stored(3), id: "h2h-target", leagueId: "premier-league", homeId: "home-id", awayId: "away-id",
+    status: "scheduled" as const, kickoffAt,
+  };
+  const analysis = analyzeFromHistory(target, [first, reverse], "all", new Date("2026-12-03T18:00:00.000Z"));
+  assert.deepEqual(analysis.h2h.map(match => match.id), ["h2h-reverse", "h2h-first"]);
+  assert.deepEqual(analysis.htft.find(row => row.code === "1/1"), { code: "1/1", denominator: 2, count: 1 });
+  assert.deepEqual(analysis.htft.find(row => row.code === "2/2"), { code: "2/2", denominator: 2, count: 1 });
+});
