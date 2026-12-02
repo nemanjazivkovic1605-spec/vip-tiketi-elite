@@ -21,6 +21,7 @@ test('Firestore emulator permits public FREE and Safe Pick projections but prote
     await db.doc('freeDailyAnalyses/free-1').set({ access: 'FREE', analysis: 'Public FREE analysis' });
     await db.doc('dailyAnalyses/vip-1').set({ access: 'VIP', vipAnalysis: 'Private analysis' });
     await db.doc('users/regular-user').set({ role: 'user', status: 'active', emailVerified: true });
+    await db.doc('users/unverified-role-admin').set({ role: 'admin', status: 'active' });
     await db.doc('users/vip-user').set({ role: 'user', status: 'active', emailVerified: true,
       vipApproved: true, vipAccess: true, membershipStatus: 'approved', vipExpiresAt: Timestamp.fromDate(new Date(Date.now() + 86_400_000)) });
   });
@@ -47,11 +48,25 @@ test('Firestore emulator permits public FREE and Safe Pick projections but prote
   await assertSucceeds(vipDb.doc('publicSafePicks/safe-1').get());
   await assertSucceeds(vipDb.doc('dailyAnalyses/vip-1').get());
 
+  const unverifiedTrustedEmailDb = environment.authenticatedContext('unverified-email-admin', {
+    email: 'nemanjazivkovic1605@gmail.com',
+    email_verified: false,
+  }).firestore();
+  await assertFails(unverifiedTrustedEmailDb.doc('settings/unverified-email-write').set({ changed: true }));
+
+  const unverifiedRoleDb = environment.authenticatedContext('unverified-role-admin', {
+    email: 'ordinary@example.test',
+    email_verified: false,
+  }).firestore();
+  await assertFails(unverifiedRoleDb.doc('settings/unverified-role-write').set({ changed: true }));
+
   const adminDb = environment.authenticatedContext('admin-user', {
     email: 'nemanjazivkovic1605@gmail.com',
     email_verified: true,
   }).firestore();
   await assertSucceeds(adminDb.doc('publicSafePicks/safe-1').get());
+  await assertSucceeds(adminDb.doc('dailyAnalyses/vip-1').get());
+  await assertSucceeds(adminDb.doc('settings/verified-admin-write').set({ changed: true }));
 });
 
 after(async () => {

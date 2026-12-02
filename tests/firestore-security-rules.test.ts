@@ -12,6 +12,34 @@ function blockFor(path: string) {
   return rules.slice(start, next === -1 ? rules.length : next);
 }
 
+test('admin grants require a verified Firebase email claim in rules and ticket API', () => {
+  const start = rules.indexOf('function isAdmin() {');
+  const end = rules.indexOf('\n    }', start);
+  const adminRule = rules.slice(start, end);
+  assert.ok(start >= 0 && end > start, 'Missing isAdmin rule');
+  assert.ok(adminRule.includes('request.auth.token.email_verified == true'));
+  const purchaseApi = readFileSync(new URL('../api/ticket-purchases.ts', import.meta.url), 'utf8');
+  assert.ok(purchaseApi.includes('isAdmin: token.email_verified === true && ('));
+});
+
+test('VIP access delegates admin inheritance and preserves the member entitlement checks', () => {
+  const start = rules.indexOf('function hasVipAccess() {');
+  const end = rules.indexOf('\n    }', start);
+  const accessRule = rules.slice(start, end);
+  assert.ok(start >= 0 && end > start, 'Missing hasVipAccess rule');
+  assert.ok(accessRule.includes('return isAdmin() || ('));
+  assert.equal(accessRule.includes('currentUser().role'), false,
+    'Role-based admin access must use the central isAdmin rule');
+  for (const clause of [
+    'hasVerifiedEmail()',
+    'currentUser().vipApproved == true',
+    'currentUser().vipAccess == true',
+    "currentUser().membershipStatus == 'approved'",
+    "currentUser().status == 'active'",
+    'currentUser().vipExpiresAt > request.time',
+  ]) assert.ok(accessRule.includes(clause), `Missing member VIP requirement: ${clause}`);
+});
+
 test('admin registry reads are restricted to administrators and writes remain denied', () => {
   const block = blockFor('admins/{userId}');
   assert.match(block, /allow read: if isAdmin\(\);/);

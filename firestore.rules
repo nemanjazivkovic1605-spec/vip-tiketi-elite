@@ -17,10 +17,12 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isSignedIn() && (
-        request.auth.token.email == 'nemanjazivkovic1605@gmail.com' ||
-        hasAdminRole()
-      );
+      return isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        (
+          request.auth.token.email == 'nemanjazivkovic1605@gmail.com' ||
+          hasAdminRole()
+        );
     }
 
     function hasVerifiedEmail() {
@@ -48,18 +50,12 @@ service cloud.firestore {
 
     function hasVipAccess() {
       return isAdmin() || (
-        (
-          hasVerifiedEmail() &&
-          currentUser().role == 'admin'
-        ) ||
-        (
-          hasVerifiedEmail() &&
-          currentUser().vipApproved == true &&
-          currentUser().vipAccess == true &&
-          currentUser().membershipStatus == 'approved' &&
-          currentUser().status == 'active' &&
-          currentUser().vipExpiresAt > request.time
-        )
+        hasVerifiedEmail() &&
+        currentUser().vipApproved == true &&
+        currentUser().vipAccess == true &&
+        currentUser().membershipStatus == 'approved' &&
+        currentUser().status == 'active' &&
+        currentUser().vipExpiresAt > request.time
       );
     }
 

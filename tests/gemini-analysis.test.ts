@@ -4,7 +4,7 @@ import { Readable } from 'node:stream';
 import { createGeminiAnalysisService, classifyGeminiError, buildGeminiPayload, parseGeminiResponse, GeminiAnalysisError } from '../server/ai/geminiAnalysis.ts';
 import { getGeminiModels } from '../server/ai/geminiConfig.ts';
 import { buildUserPrompt, FREE_SYSTEM_INSTRUCTION, VIP_SYSTEM_INSTRUCTION, STATS_GROUNDING_INSTRUCTION, type AnalysisRequest } from '../server/ai/analysisPrompts.ts';
-import { createDailyAnalysisHandler, parseAnalysisRequest } from '../server/ai/dailyAnalysisHandler.ts';
+import { createDailyAnalysisHandler, parseAnalysisRequest, verifyFirebaseUser } from '../server/ai/dailyAnalysisHandler.ts';
 
 const input: AnalysisRequest = { analysisType: 'FREE', match: 'Test Home - Test Away', prediction: 'Over 2.5', odds: 1.9, confidence: 68, date: '2026-11-20', fixtureId: 'isolated-17', manualRequest: true };
 const stats = { provider: 'isolated-test', homeTeam: 'Test Home', awayTeam: 'Test Away', statistics: { matches: 10, goalsFor: 18, goalsAgainst: 12 } };
@@ -176,6 +176,25 @@ const dependencies = () => ({
   getConfiguredSportsProviderIds: () => ['isolated-test'],
   getEnrichedMatchStats: async () => ({ stats, fromCache: true, attemptedProviders: ['isolated-test'] }),
   generateProtectedSportsAnalysis: async () => ({ analysis, source: 'gemini' as const, model: 'gemini-3-flash-preview', aiCacheHit: false }),
+});
+
+test('Firebase admin verification requires a verified email claim', async () => {
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = (async () => Response.json({
+    users: [{ localId: 'synthetic-unverified', email: 'nemanjazivkovic1605@gmail.com', emailVerified: false }],
+  })) as typeof fetch;
+  try {
+    assert.equal(await verifyFirebaseUser('Bearer synthetic-id-token'), null);
+  } finally { globalThis.fetch = previousFetch; }
+
+  globalThis.fetch = (async () => Response.json({
+    users: [{ localId: 'synthetic-verified', email: 'nemanjazivkovic1605@gmail.com', emailVerified: true }],
+  })) as typeof fetch;
+  try {
+    assert.deepEqual(await verifyFirebaseUser('Bearer synthetic-id-token'), {
+      uid: 'synthetic-verified', email: 'nemanjazivkovic1605@gmail.com', emailVerified: true,
+    });
+  } finally { globalThis.fetch = previousFetch; }
 });
 
 test('AI API stays admin-only/manual-only and validates input before enrichment or generation', async () => {
