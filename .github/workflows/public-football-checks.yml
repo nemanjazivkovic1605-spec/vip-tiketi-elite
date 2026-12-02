@@ -31,4 +31,6 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck:api
       - run: npm test
-      - run: npm run build
+      - name: Run npm run build
+        if: ${{ always() }}
+        run: npm run build
