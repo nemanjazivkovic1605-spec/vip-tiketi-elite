@@ -6,11 +6,13 @@ const baseUrl = process.env.ELITE_COLLECTOR_URL || 'https://eliteviptips.com/api
 const audience = 'https://eliteviptips.com/api/football-analytics';
 const requestUrl = process.env.ACTIONS_ID_TOKEN_REQUEST_URL;
 const requestToken = process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN;
-const writeEnabled = shouldWritePublicCollector(
+const requestedWriteEnabled = shouldWritePublicCollector(
   process.env.ELITE_COLLECTOR_EVENT_NAME,
   process.env.ELITE_COLLECTOR_CONFIRM_WRITE,
   process.env.ELITE_PUBLIC_FOOTBALL_DAILY_SYNC_ENABLED,
 );
+// OpenLigaDB is a new public source; keep collector writes opt-in until its source policy is configured.
+const writeEnabled = requestedWriteEnabled && process.env.ELITE_PUBLIC_FOOTBALL_OPENLIGADB_SYNC_ENABLED === 'true';
 
 async function getOidcToken() {
   if (!requestUrl || !requestToken) throw new Error('GitHub Actions OIDC kredencijali nisu dostupni.');
@@ -44,18 +46,18 @@ const providerRequests: Record<string, number> = {};
 const originalFetch = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
   const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url);
-  if (['raw.githubusercontent.com', 'openfootball.github.io', 'api.github.com'].includes(url.hostname))
+  if (['raw.githubusercontent.com', 'openfootball.github.io', 'api.github.com', 'api.openligadb.de'].includes(url.hostname))
     providerRequests[url.hostname] = (providerRequests[url.hostname] || 0) + 1;
   return originalFetch(input, init);
 };
 
 let datasets: Awaited<ReturnType<typeof loadOpenPublicDatasets>>;
-try { datasets = await loadOpenPublicDatasets(now, { includeOpenLigaDB: false }); }
+try { datasets = await loadOpenPublicDatasets(now, { includeOpenLigaDB: false, includeOpenLigaDBEngland: true }); }
 finally { globalThis.fetch = originalFetch; }
 const windowed = datasets.map(dataset => ({
   ...dataset,
   records: dataset.records.filter(record => {
-    if (record.provider !== 'openfootball') return false;
+    if (!['openfootball', 'openligadb'].includes(record.provider)) return false;
     const date = record.kickoffAt ? localDate(new Date(record.kickoffAt)) : record.matchDate || '';
     return date >= from && date <= to;
   }),
