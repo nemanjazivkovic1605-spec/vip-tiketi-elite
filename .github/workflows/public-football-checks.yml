@@ -22,6 +22,12 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
+      - name: Public collector dry-run (no credentials or database writes)
+        env:
+          ELITE_COLLECTOR_EVENT_NAME: pull_request
+          ELITE_PUBLIC_FOOTBALL_DAILY_SYNC_ENABLED: 'true'
+          ELITE_PUBLIC_FOOTBALL_OPENLIGADB_SYNC_ENABLED: 'false'
+        run: node --import tsx scripts/collect-public-football.ts
       - run: npm run lint
       - run: npm run typecheck:api
       - run: npm test
