@@ -31,7 +31,7 @@ const complete = (score: { home: number | null; away: number | null }) => Number
 const identity = (match: PublicMatch) => [match.league.slug, match.season.slice(0, 4), nameKey(match.homeTeam), nameKey(match.awayTeam), match.date].join(':');
 const observationIdentity = (row: MatchObservation, date: string) => {
   const league = englishLeague(row.league.name);
-  return hashId('openfootball-freshness', league?.id || nameKey(row.league.name), row.season, nameKey(row.home.name), nameKey(row.away.name), date);
+  return hashId(row.provider, league?.id || nameKey(row.league.name), row.season, nameKey(row.home.name), nameKey(row.away.name), date);
 };
 const facts = (match: PublicMatch) => JSON.stringify({ ...match, checkedAt: null });
 const isScorePair = (value: unknown) => !!value && typeof value === 'object' && !Array.isArray(value)
@@ -44,7 +44,7 @@ export function filterStaleCollectorDatasets(datasets: CollectorDataset[], now =
   return datasets.map(dataset => {
     if (dataset.state !== 'available') return dataset;
     const recentFixtures = new Set(dataset.records.flatMap(row => {
-      if (row.provider !== 'openfootball' || row.environment !== 'real' || row.status !== 'finished' || !complete(row.ft)) return [];
+      if (!['openfootball', 'openligadb'].includes(row.provider) || row.environment !== 'real' || row.status !== 'finished' || !complete(row.ft)) return [];
       const date = row.kickoffAt ? localDate(new Date(row.kickoffAt)) : row.matchDate || '';
       return date >= earliestFreshDate && date <= today ? [observationIdentity(row, date)] : [];
     }));
@@ -63,7 +63,7 @@ export function validateCollectorFreshness(datasets: CollectorDataset[], now = n
   for (const dataset of datasets) {
     if (dataset.state !== 'available') continue;
     for (const row of dataset.records) {
-      if (row.provider !== 'openfootball' || row.environment !== 'real') continue;
+      if (!['openfootball', 'openligadb'].includes(row.provider) || row.environment !== 'real') continue;
       const date = row.kickoffAt ? localDate(new Date(row.kickoffAt)) : row.matchDate || '';
       if (row.status === 'finished' && complete(row.ft) && date >= earliestFreshDate && date <= today)
         recentFinishedByFixture.set(observationIdentity(row, date), date);
@@ -94,12 +94,15 @@ export function parseCollectorDatasets(value: unknown): CollectorDataset[] {
     if (total > MAX_MATCHES) throw new Error('Collector payload prelazi dozvoljeni broj utakmica.');
     for (const row of entry.records as MatchObservation[]) {
       const league = typeof row?.league?.name === 'string' ? englishLeague(row.league.name) : null;
-      if (!row || row.provider !== 'openfootball' || row.environment !== 'real' || typeof row.sourceId !== 'string'
+      const providerAllowed = row?.provider === 'openfootball'
+        || row?.provider === 'openligadb' && league?.id === 'premier-league';
+      if (!row || !providerAllowed || row.environment !== 'real' || typeof row.sourceId !== 'string'
         || row.sourceId.length < 1 || row.sourceId.length > 200 || !row.league || typeof row.league.name !== 'string'
-        || row.league.country !== 'England' || !league || league.tier > 5 || !row.season || typeof row.season !== 'string'
+        || row.league.country !== 'England' || !league || row.provider === 'openfootball' && league.tier > 5
+        || !row.season || typeof row.season !== 'string'
         || !row.home || typeof row.home.name !== 'string' || !row.away || typeof row.away.name !== 'string'
         || !isScorePair(row.ht) || !isScorePair(row.ft) || !['scheduled', 'live', 'finished', 'postponed', 'canceled', 'unknown'].includes(row.status))
-        throw new Error('Collector može poslati samo validne, stvarne OpenFootball zapise engleskih liga.');
+        throw new Error('Collector accepts OpenFootball English divisions and OpenLigaDB Premier League data only.');
     }
     return { name: entry.name.slice(0, 120), state: entry.state, records: entry.records,
       ...(typeof entry.reason === 'string' ? { reason: entry.reason.slice(0, 250) } : {}) };
@@ -158,7 +161,7 @@ export function buildTursoCollectorSnapshot(
 
   for (const dataset of safeDatasets) for (const observation of dataset.records) {
     received++;
-    if (observation.provider !== 'openfootball' || observation.environment !== 'real') { rejected++; continue; }
+    if (!['openfootball', 'openligadb'].includes(observation.provider) || observation.environment !== 'real') { rejected++; continue; }
     const date = observation.kickoffAt ? localDate(new Date(observation.kickoffAt)) : observation.matchDate || '';
     if (date < from || date > to) continue;
     if (date < today && !complete(observation.ft)) { rejected++; continue; }
