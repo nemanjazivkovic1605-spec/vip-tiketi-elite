@@ -274,7 +274,8 @@ export function collectorSourcePolicy(id: string, allowedSources = process.env.P
   if (!allowedSources?.trim()) return { allowed: false, reason: 'Collector allowlista nije podešena.' };
   if (!allowedSources.split(',').map(source => source.trim()).includes(id))
     return { allowed: false, reason: 'Izvor nije uključen u collector allowlistu.' };
-  if (!definition.defaultPublicEnabled || definition.rights.licenseStatus !== 'confirmed'
+  const openLigaEnglandOptIn = id === 'openligadb' && process.env.PUBLIC_FOOTBALL_OPENLIGADB_ENGLAND_ENABLED === 'true';
+  if (!(definition.defaultPublicEnabled || openLigaEnglandOptIn) || definition.rights.licenseStatus !== 'confirmed'
     || definition.rights.publicDisplay !== 'allowed' || definition.rights.commercialUse !== 'allowed'
     || permissionBlock(definition, 'public'))
     return { allowed: false, reason: 'Prava za javni komercijalni snapshot nisu bezuslovno potvrđena.' };
