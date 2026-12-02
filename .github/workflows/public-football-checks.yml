@@ -1,0 +1,28 @@
+name: Public football checks
+
+on:
+  pull_request:
+    paths:
+      - 'server/publicFootball/**'
+      - 'src/types/publicFootball.ts'
+      - 'tests/public-football*.test.ts'
+      - 'scripts/collect-public-football.ts'
+      - '.github/workflows/public-football-checks.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck:api
+      - run: npm test
+      - run: npm run build
