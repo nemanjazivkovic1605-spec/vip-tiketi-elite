@@ -65,6 +65,7 @@ test('Firestore emulator permits public FREE and Safe Pick projections but prote
     email_verified: true,
   }).firestore();
   await assertSucceeds(adminDb.doc('publicSafePicks/safe-1').get());
+  await assertSucceeds(adminDb.doc('dailyAnalyses/vip-1').get());
   await assertSucceeds(adminDb.doc('settings/verified-admin-write').set({ changed: true }));
 });
 

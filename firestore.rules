@@ -50,18 +50,12 @@ service cloud.firestore {
 
     function hasVipAccess() {
       return isAdmin() || (
-        (
-          hasVerifiedEmail() &&
-          currentUser().role == 'admin'
-        ) ||
-        (
-          hasVerifiedEmail() &&
-          currentUser().vipApproved == true &&
-          currentUser().vipAccess == true &&
-          currentUser().membershipStatus == 'approved' &&
-          currentUser().status == 'active' &&
-          currentUser().vipExpiresAt > request.time
-        )
+        hasVerifiedEmail() &&
+        currentUser().vipApproved == true &&
+        currentUser().vipAccess == true &&
+        currentUser().membershipStatus == 'approved' &&
+        currentUser().status == 'active' &&
+        currentUser().vipExpiresAt > request.time
       );
     }
 
