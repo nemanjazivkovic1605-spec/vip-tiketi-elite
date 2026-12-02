@@ -74,7 +74,8 @@ test('OpenLigaDB source policy remains off until an explicit England opt-in', ()
     delete process.env.PUBLIC_FOOTBALL_OPENLIGADB_ENGLAND_ENABLED;
     assert.equal(collectorSourcePolicy('openligadb', 'openligadb').allowed, false);
     process.env.PUBLIC_FOOTBALL_OPENLIGADB_ENGLAND_ENABLED = 'true';
-    assert.equal(collectorSourcePolicy('openligadb', 'openligadb').allowed, true);
+    assert.equal(collectorSourcePolicy('openligadb', 'openligadb').allowed, false);
+    assert.match(collectorSourcePolicy('openligadb', 'openligadb').reason || '', /cache.*getlastchangedate.*backoff/i);
   } finally {
     if (previous === undefined) delete process.env.PUBLIC_FOOTBALL_OPENLIGADB_ENGLAND_ENABLED;
     else process.env.PUBLIC_FOOTBALL_OPENLIGADB_ENGLAND_ENABLED = previous;
