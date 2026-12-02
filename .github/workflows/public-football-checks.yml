@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - 'server/publicFootball/**'
+      - 'server/footballAnalytics/normalization.ts'
+      - 'tests/football-analytics.test.ts'
       - 'src/types/publicFootball.ts'
       - 'tests/public-football*.test.ts'
       - 'scripts/collect-public-football.ts'
