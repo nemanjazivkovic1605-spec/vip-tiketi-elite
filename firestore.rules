@@ -17,10 +17,12 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isSignedIn() && (
-        request.auth.token.email == 'nemanjazivkovic1605@gmail.com' ||
-        hasAdminRole()
-      );
+      return isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        (
+          request.auth.token.email == 'nemanjazivkovic1605@gmail.com' ||
+          hasAdminRole()
+        );
     }
 
     function hasVerifiedEmail() {

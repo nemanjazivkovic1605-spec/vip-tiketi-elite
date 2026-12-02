@@ -66,7 +66,7 @@ const sendJson = (response: ServerResponse, status: number, data: unknown) => {
   response.end(JSON.stringify(data));
 };
 
-const verifyFirebaseUser = async (authorization?: string): Promise<AuthenticatedUser | null> => {
+export const verifyFirebaseUser = async (authorization?: string): Promise<AuthenticatedUser | null> => {
   const token = readBearerToken(authorization);
   if (!token) return null;
   const authResponse = await fetch(
@@ -79,7 +79,7 @@ const verifyFirebaseUser = async (authorization?: string): Promise<Authenticated
   if (!authResponse.ok) return null;
   const authData = await authResponse.json() as { users?: Array<{ localId?: string; email?: string; emailVerified?: boolean }> };
   const user = authData.users?.[0];
-  if (!user?.localId || !user.email) return null;
+  if (!user?.localId || !user.email || user.emailVerified !== true) return null;
   if (TRUSTED_ADMIN_EMAILS.has(user.email.toLowerCase())) {
     return { uid: user.localId, email: user.email, emailVerified: user.emailVerified === true };
   }

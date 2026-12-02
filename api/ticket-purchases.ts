@@ -17,7 +17,9 @@ async function identify(request: IncomingMessage, db: Firestore): Promise<Purcha
   const data = profile.data();
   const actor: PurchaseActor = {
     uid: token.uid, email: token.email || '', emailVerified: token.email_verified === true,
-    isAdmin: token.email?.toLowerCase() === 'nemanjazivkovic1605@gmail.com' || data?.role === 'admin',
+    isAdmin: token.email_verified === true && (
+      token.email?.toLowerCase() === 'nemanjazivkovic1605@gmail.com' || data?.role === 'admin'
+    ),
     blocked: !profile.exists || data?.status === 'blocked' || data?.accountStatus === 'blocked',
   };
   assertPurchaseActor(actor);

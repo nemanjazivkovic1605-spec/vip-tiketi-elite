@@ -12,8 +12,8 @@ export async function isAdminRequest(request: IncomingMessage) {
       signal: AbortSignal.timeout(10000),
     });
     if (!response.ok) return false;
-    const user = (await response.json() as { users?: Array<{ localId?: string; email?: string }> }).users?.[0];
-    if (!user?.localId) return false;
+    const user = (await response.json() as { users?: Array<{ localId?: string; email?: string; emailVerified?: boolean }> }).users?.[0];
+    if (!user?.localId || user.emailVerified !== true) return false;
     if (user.email?.toLowerCase() === 'nemanjazivkovic1605@gmail.com') return true;
     const project = process.env.VITE_FIREBASE_PROJECT_ID || fallback.projectId;
     const database = process.env.FIRESTORE_DATABASE_ID || process.env.VITE_FIRESTORE_DATABASE_ID || fallback.firestoreDatabaseId;

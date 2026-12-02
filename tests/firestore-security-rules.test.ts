@@ -12,6 +12,16 @@ function blockFor(path: string) {
   return rules.slice(start, next === -1 ? rules.length : next);
 }
 
+test('admin grants require a verified Firebase email claim in rules and ticket API', () => {
+  const start = rules.indexOf('function isAdmin() {');
+  const end = rules.indexOf('\n    }', start);
+  const adminRule = rules.slice(start, end);
+  assert.ok(start >= 0 && end > start, 'Missing isAdmin rule');
+  assert.ok(adminRule.includes('request.auth.token.email_verified == true'));
+  const purchaseApi = readFileSync(new URL('../api/ticket-purchases.ts', import.meta.url), 'utf8');
+  assert.ok(purchaseApi.includes('isAdmin: token.email_verified === true && ('));
+});
+
 test('admin registry reads are restricted to administrators and writes remain denied', () => {
   const block = blockFor('admins/{userId}');
   assert.match(block, /allow read: if isAdmin\(\);/);
