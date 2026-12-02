@@ -36,4 +36,5 @@ jobs:
           ELITE_COLLECTOR_EVENT_NAME: ${{ github.event_name }}
           ELITE_COLLECTOR_CONFIRM_WRITE: ${{ inputs.confirm_write || false }}
           ELITE_PUBLIC_FOOTBALL_DAILY_SYNC_ENABLED: ${{ vars.ELITE_PUBLIC_FOOTBALL_DAILY_SYNC_ENABLED }}
+          ELITE_PUBLIC_FOOTBALL_OPENLIGADB_SYNC_ENABLED: ${{ vars.ELITE_PUBLIC_FOOTBALL_OPENLIGADB_SYNC_ENABLED }}
         run: node --import tsx scripts/collect-public-football.ts

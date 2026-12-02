@@ -12,7 +12,7 @@ import { PUBLIC_SNAPSHOT_ID,readPublicSnapshot,savePublicSnapshot,snapshotFromMa
 import { sourceRegistry } from '../footballAnalytics/sourceRegistry.js';
 
 type Dataset={name:string;state:'available'|'unavailable'|'error';records:MatchObservation[];reason?:string};
-export type PublicSyncLoader=(now:Date,options?:{includeOpenLigaDB?:boolean;enabledProviders?:string[]})=>Promise<Dataset[]>;
+export type PublicSyncLoader=(now:Date,options?:{includeOpenLigaDB?:boolean;includeOpenLigaDBEngland?:boolean;enabledProviders?:string[]})=>Promise<Dataset[]>;
 const facts=(match:PublicMatch)=>JSON.stringify({...match,checkedAt:null});
 const identity=(match:PublicMatch)=>[match.league.slug,match.season.slice(0,4),nameKey(match.homeTeam),nameKey(match.awayTeam),match.date].join(':');
 export function observationPublicInput(observation:MatchObservation):PublicInput {
@@ -40,6 +40,15 @@ export const loadOpenPublicDatasets:PublicSyncLoader=async(now,options={})=>{
       for(const value of raw){const record=await normalizeProviderMatch(value,context);if(record)records.push(record);}
       datasets.push({name,state:'available',records});
     }catch{datasets.push({name,state:'error',records:[],reason:'Otvoreni izvor trenutno nije dostupan.'});}
+  }
+  if(options.includeOpenLigaDBEngland && enabled.has('openligadb')) {
+    try {
+      signal.throwIfAborted();
+      const context={provider:'openligadb',sourceId:'pl',season:`${year}/${String(year+1).slice(-2)}`,leagueName:'Premier League',country:'England',environment:'real'} as CoverageRow;
+      const raw=await fetchSeason(context),records:MatchObservation[]=[];
+      for(const value of raw){const record=await normalizeProviderMatch(value,context);if(record)records.push(record);}
+      datasets.push({name:'Premier League (OpenLigaDB)',state:'available',records});
+    }catch{datasets.push({name:'Premier League (OpenLigaDB)',state:'error',records:[],reason:'Engleski Premier League feed trenutno nije dostupan.'});}
   }
   return datasets;
 };

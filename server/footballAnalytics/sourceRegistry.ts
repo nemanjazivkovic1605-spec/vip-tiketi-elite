@@ -149,15 +149,15 @@ export const DATA_SOURCE_REGISTRY: SourceDefinition[] = [
   },
   {
     id: "openligadb", name: "OpenLigaDB", url: "https://www.openligadb.de/en/license", format: "api",
-    availability: "integrated", fields: ["raspored", "FT", "HT gde postoji"], tierCoverage: [],
-    countries: ["Germany"], leagueCoverage: ["Bundesliga", "2. Bundesliga", "3. Liga"], seasonCoverage: [], seasons: "Po nemačkom takmičenju",
+    availability: "integrated", fields: ["raspored", "FT", "HT gde postoji"], tierCoverage: [1, 2, 3],
+    countries: ["Germany", "England"], leagueCoverage: ["Bundesliga", "2. Bundesliga", "3. Liga", "Premier League (England only)"], seasonCoverage: [], seasons: "Po takmičenju i sezoni; Engleska pokrivenost proverena samo za Premier League",
     capabilities: capabilities({ fixtures: yes, ft: yes, ht: partial, h2h: partial }),
-    dailyLimit: null, monthlyLimit: null, rateLimit: "Javni API; nema objavljenog SLA-a",
-    freePlanLimit: "Javni API; koristiti razumno i keširati", paidPlanLimit: "Nije primenljivo",
-    cost: "free-feed", rightsStatus: "attribution-required", license: "ODbL 1.0; atribucija i share-alike pri distribuciji izvedene baze",
-    rights: rights("conditional", "allowed", "allowed_with_conditions", "allowed_with_conditions", "allowed_with_conditions", ["Atribucija", "ODbL share-alike za distribuiranu izvedenu bazu"], "OpenLigaDB (ODbL 1.0)", "https://www.openligadb.de/en/license"),
+    dailyLimit: null, monthlyLimit: null, rateLimit: "Zvanični fair use: 1 zahtev na 30–60 s po ligi tokom live meča, znatno ređe van live-a; centralni cache, smislen User-Agent, getlastchangedate pre punog importa i backoff na 429/5xx",
+    freePlanLimit: "Besplatan/keyless javni API", paidPlanLimit: "Nije primenljivo",
+    cost: "free-feed", rightsStatus: "confirmed-open", license: "ODbL 1.0; komercijalno javno prikazivanje dozvoljeno uz atribuciju",
+    rights: rights("confirmed", "allowed", "allowed_with_conditions", "allowed_with_conditions", "allowed_with_conditions", ["Atribucija OpenLigaDB (ODbL 1.0)", "ODbL share-alike važi pri preraspodeli izmenjene baze"], "OpenLigaDB (ODbL 1.0)", "https://www.openligadb.de/en/license"),
     priority: 3, fallback: null,
-    qualityNote: "Koristan samo za Nemačku; dostupnost HT zavisi od utakmice. Nije fallback za engleske lige.",
+    qualityNote: "Crowd-sourced bez garancije tačnosti, potpunosti ili ažurnosti; za Englesku je proverena samo Premier League. HT zavisi od utakmice; nema xG. Ne koristiti podatke za grupe i lige izvan potvrđene pokrivenosti.",
     environmentKeys: [], coverageProviders: ["openligadb"], defaultInternalEnabled: true, defaultPublicEnabled: false,
   },
   {
@@ -269,13 +269,15 @@ const permissionBlock = (definition: SourceDefinition, scope: SourceScope) => {
 };
 
 export function collectorSourcePolicy(id: string, allowedSources = process.env.PUBLIC_FOOTBALL_COLLECTOR_SOURCES) {
+  if (id === 'openligadb') return { allowed: false, reason: 'OpenLigaDB je blokiran dok collector ne implementira trajan centralni cache, getlastchangedate pre punog preuzimanja i backoff za 429/5xx.' };
   const definition = DATA_SOURCE_REGISTRY.find(source => source.id === id);
   if (!definition) return { allowed: false, reason: 'Izvor nije registrovan.' };
   if (!allowedSources?.trim()) return { allowed: false, reason: 'Collector allowlista nije podešena.' };
   if (!allowedSources.split(',').map(source => source.trim()).includes(id))
     return { allowed: false, reason: 'Izvor nije uključen u collector allowlistu.' };
-  if (!definition.defaultPublicEnabled || definition.rights.licenseStatus !== 'confirmed'
-    || definition.rights.publicDisplay !== 'allowed' || definition.rights.commercialUse !== 'allowed'
+  const openLigaEnglandOptIn = id === 'openligadb' && process.env.PUBLIC_FOOTBALL_OPENLIGADB_ENGLAND_ENABLED === 'true';
+  if (!(definition.defaultPublicEnabled || openLigaEnglandOptIn) || definition.rights.licenseStatus !== 'confirmed'
+    || !(id === 'openligadb' && openLigaEnglandOptIn && definition.rights.publicDisplay === 'allowed_with_conditions' && definition.rights.commercialUse === 'allowed_with_conditions') && (definition.rights.publicDisplay !== 'allowed' || definition.rights.commercialUse !== 'allowed')
     || permissionBlock(definition, 'public'))
     return { allowed: false, reason: 'Prava za javni komercijalni snapshot nisu bezuslovno potvrđena.' };
   return { allowed: true, reason: null };

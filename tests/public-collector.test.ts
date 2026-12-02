@@ -10,6 +10,7 @@ import { snapshotFromMatches, publicSnapshotVersion } from '../server/publicFoot
 import type { MatchObservation } from '../src/types/footballAnalytics.ts';
 import type { PublicSnapshot } from '../src/types/publicFootball.ts';
 import { createAnalyticsHandler } from '../api/football-analytics.ts';
+import { collectorSourcePolicy } from '../server/footballAnalytics/sourceRegistry.ts';
 
 const fixedDate = new Date('2026-11-26T12:00:00.000Z');
 const observation = (patch: Partial<MatchObservation> = {}): MatchObservation => ({
@@ -34,6 +35,8 @@ const dataset = (...records: MatchObservation[]) => [{ name: 'Premier League', s
 
 test('collector validates source, data environment, English league scope and payload bounds', () => {
   assert.equal(parseCollectorDatasets({ datasets: dataset(observation()) })[0].records.length, 1);
+  assert.equal(parseCollectorDatasets({ datasets: dataset(observation({ provider: 'openligadb', sourceId: 'pl-match' })) })[0].records.length, 1);
+  assert.throws(() => parseCollectorDatasets({ datasets: dataset(observation({ provider: 'openligadb', league: { sourceId: 'elc', name: 'Championship', country: 'England', tier: 2 } })) }), /OpenLigaDB Premier League/);
   assert.throws(() => parseCollectorDatasets({ datasets: dataset(observation({ provider: 'pitchapi' })) }), /OpenFootball/);
   assert.throws(() => parseCollectorDatasets({ datasets: dataset(observation({ environment: 'test' })) }), /OpenFootball/);
   assert.throws(() => parseCollectorDatasets({ datasets: dataset(observation({ league: { sourceId: 'x', name: 'National League North', country: 'England', tier: 6 } })) }), /OpenFootball/);
@@ -63,6 +66,34 @@ test('collector merge is idempotent, keeps known scores, reports conflicts and t
   assert.deepEqual(conflictedMatch?.ft, { home: 2, away: 1 });
   assert.equal(conflictedMatch?.status, 'finished');
   assert.throws(() => buildTursoCollectorSnapshot(empty, [{ name: 'Premier League', state: 'error', records: [] }], fixedDate), /nije uspešno preuzet/);
+});
+
+test('OpenLigaDB source policy remains off until an explicit England opt-in', () => {
+  const previous = process.env.PUBLIC_FOOTBALL_OPENLIGADB_ENGLAND_ENABLED;
+  try {
+    delete process.env.PUBLIC_FOOTBALL_OPENLIGADB_ENGLAND_ENABLED;
+    assert.equal(collectorSourcePolicy('openligadb', 'openligadb').allowed, false);
+    process.env.PUBLIC_FOOTBALL_OPENLIGADB_ENGLAND_ENABLED = 'true';
+    assert.equal(collectorSourcePolicy('openligadb', 'openligadb').allowed, false);
+    assert.match(collectorSourcePolicy('openligadb', 'openligadb').reason || '', /cache.*getlastchangedate.*backoff/i);
+  } finally {
+    if (previous === undefined) delete process.env.PUBLIC_FOOTBALL_OPENLIGADB_ENGLAND_ENABLED;
+    else process.env.PUBLIC_FOOTBALL_OPENLIGADB_ENGLAND_ENABLED = previous;
+  }
+});
+
+test('fresh OpenLigaDB Premier League FT+HT scores pass the same freshness and lookahead gate', () => {
+  const recent = recentResults().map((row, index) => ({ ...row, provider: 'openligadb' as const, sourceId: `pl-recent-${index + 1}` }));
+  const fixture = observation({
+    provider: 'openligadb', sourceId: 'pl-upcoming-1', matchDate: '2026-11-26', matchTime: '20:00',
+    home: { sourceId: 'home-upcoming', name: 'Arsenal' }, away: { sourceId: 'away-upcoming', name: 'Leicester City' },
+  });
+  const records = [...recent, fixture];
+  assert.equal(parseCollectorDatasets({ datasets: [{ name: 'Premier League (OpenLigaDB)', state: 'available', records }] })[0].records.length, 4);
+  const result = buildTursoCollectorSnapshot(snapshotFromMatches([], fixedDate), [{ name: 'Premier League (OpenLigaDB)', state: 'available', records }], fixedDate);
+  assert.equal(result.summary.recentFinishedMatches, 3);
+  assert.equal(result.summary.lookaheadFixtures, 1);
+  assert(result.snapshot.matches.every(match => match.sources.includes('openligadb')));
 });
 
 test('collector rejects stale feeds and unresolved matches in the past before writing', () => {
