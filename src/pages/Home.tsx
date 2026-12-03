@@ -181,7 +181,7 @@ export default function Home() {
             className="absolute inset-0"
           >
             <link rel="preload" as="image" href="/elite-football-hero-mobile.webp" media="(max-width: 440px)" type="image/webp" />
-            <link rel="preload" as="image" href="/elite-football-hero.webp" media="(min-width: 441px)" type="image/webp" />
+            <link rel="preload" as="image" href="/elite-football-hero.webp" media="not all and (max-width: 440px)" type="image/webp" />
             <div className="absolute inset-0 z-0 bg-[radial-gradient(circle_at_76%_52%,rgba(245,124,0,0.48),transparent_38%)] blur-[30px] md:blur-[44px]" />
             {!heroImageFailed ? (
               <picture className="absolute inset-0 z-[1] block">
@@ -191,7 +191,7 @@ export default function Home() {
                   srcSet="/elite-football-hero-mobile.webp"
                 />
                 <source
-                  media="(min-width: 441px)"
+                  media="not all and (max-width: 440px)"
                   type="image/webp"
                   srcSet="/elite-football-hero.webp"
                 />
