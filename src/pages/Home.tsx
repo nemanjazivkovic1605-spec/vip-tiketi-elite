@@ -54,20 +54,27 @@ export default function Home() {
   const { hash } = useLocation();
 
   useEffect(() => {
+    let revision = 0;
+    let stopped = false;
     const fetchHomepageData = async () => {
+      const request = ++revision;
       try {
-        setHomepageData(await mockTipsService.getPublicHomepageData());
+        const data = await mockTipsService.getPublicHomepageData();
+        if (stopped || request !== revision) return;
+        setHomepageData(data);
         setLoadError('');
       } catch (error) {
+        if (stopped || request !== revision) return;
         console.error('Homepage public data load failed:', error);
         setLoadError('Statistika trenutno nije dostupna.');
       } finally {
-        setLoading(false);
+        if (!stopped && request === revision) setLoading(false);
       }
     };
 
     void fetchHomepageData();
-    return mockTipsService.subscribePublicStats(() => void fetchHomepageData());
+    const unsubscribe = mockTipsService.subscribePublicStats(() => void fetchHomepageData());
+    return () => { stopped = true; unsubscribe(); };
   }, []);
 
   useEffect(() => {
@@ -364,7 +371,12 @@ export default function Home() {
           ) : loading ? (
             <div className="h-52 animate-pulse rounded-xl border border-white/10 bg-white/[0.035]" />
           ) : (
-            <RecentTicketsTable tips={homepageData?.recentTips ?? []} />
+            <>
+              {homepageData?.recentTipsUseSavedResults && homepageData.recentTips.length > 0 && (
+                <p className="mb-3 px-1 text-xs text-neutral-400">Prikaz uključuje sačuvane rezultate.</p>
+              )}
+              <RecentTicketsTable tips={homepageData?.recentTips ?? []} />
+            </>
           )}
         </div>
       </section>
