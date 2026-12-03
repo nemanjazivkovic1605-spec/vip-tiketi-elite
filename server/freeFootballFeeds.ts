@@ -18,16 +18,22 @@ const unavailableUntil = new Map<string, number>();
 const numericId = (source: string, id: string) => parseInt(createHash('sha256').update(`${source}:${id}`).digest('hex').slice(0, 12), 16);
 export const teamKey = (value = '') => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
   .replace(/\b(fc|cf|afc|sc)\b/g, '').replace(/[^a-z0-9]/g, '');
-const resultTeamKey = (value = '') => teamKey(value.replace(/\s+(?:b\.?c\.?|a\.?c\.?|s\.?s\.?c\.?)$/i, ''));
+const resultTeamKey = (value = '', league = '') => {
+  const key = teamKey(value.replace(/\s+(?:b\.?c\.?|a\.?c\.?|s\.?s\.?c\.?)$/i, ''));
+  if (/^la\s*liga\b/i.test(league) && ['deportivo', 'rcdeportivo', 'deportivolacoruna', 'deportivodelacoruna'].includes(key)) {
+    return 'rcdeportivo';
+  }
+  return key;
+};
 
-export type ResultFixtureLookup = { date: string; homeTeam: string; awayTeam: string; kickoffAt?: string };
+export type ResultFixtureLookup = { date: string; homeTeam: string; awayTeam: string; kickoffAt?: string; league?: string };
 export const matchesResultFixture = (lookup: ResultFixtureLookup, item: {
   fixture?: { date?: string }; teams?: { home?: { name?: string }; away?: { name?: string } };
 }) => {
   const actual = Date.parse(item.fixture?.date || '');
   const expected = Date.parse(lookup.kickoffAt || '');
-  const home = resultTeamKey(lookup.homeTeam), away = resultTeamKey(lookup.awayTeam);
-  return Boolean(home && away && home === resultTeamKey(item.teams?.home?.name) && away === resultTeamKey(item.teams?.away?.name)
+  const home = resultTeamKey(lookup.homeTeam, lookup.league), away = resultTeamKey(lookup.awayTeam, lookup.league);
+  return Boolean(home && away && home === resultTeamKey(item.teams?.home?.name, lookup.league) && away === resultTeamKey(item.teams?.away?.name, lookup.league)
     && Number.isFinite(actual) && localDate(new Date(actual)) === lookup.date
     && (!lookup.kickoffAt || Number.isFinite(expected) && Math.abs(actual - expected) <= 600000));
 };

@@ -17,6 +17,8 @@ const finished = (status?: TicketStatus) => [TicketStatus.WON, TicketStatus.LOST
 const stateRef = (db: Firestore, date: string) => db.collection('dailyAutomation').doc(`products-${date}`);
 const reference = (db: Firestore, path: string) => db.doc(path);
 const writesAllowed = () => !process.env.VERCEL_ENV || process.env.VERCEL_ENV === 'production' || Boolean(process.env.FIRESTORE_EMULATOR_HOST);
+const PRODUCT_RESULT_PROVIDER_VERSION = 2;
+type StoredProductTicket = Tip & { resultCheckVersion?: number };
 export const productMatchFingerprint = (match: Match, date: string) => createHash('sha256').update(JSON.stringify([
   match.id, match.homeTeam, match.awayTeam, match.league, match.eventDate || date, match.eventTime || match.time, match.prediction,
 ])).digest('hex');
@@ -92,7 +94,7 @@ export async function runProductPublication(db: Firestore, date: string, dryRun 
 }
 
 export type ProductResultResolver = (lookup: {
-  id: string; source?: string; fixtureId?: string; date: string; homeTeam: string; awayTeam: string; kickoffAt: string;
+  id: string; source?: string; fixtureId?: string; date: string; homeTeam: string; awayTeam: string; kickoffAt: string; league: string;
 }) => Promise<{ fixture: any; provider: string } | null>;
 export type ProductEvidence = { matchId: string; fixture?: any; provider?: string };
 
@@ -102,7 +104,7 @@ export async function applyProductResults(db: Firestore, expected: Tip, evidence
     const ref = db.collection('tickets').doc(expected.id);
     const snapshot = await transaction.get(ref);
     if (!snapshot.exists) return false;
-    const current = { ...snapshot.data(), id: snapshot.id } as Tip;
+    const { resultCheckVersion: _checkVersion, ...current } = { ...snapshot.data(), id: snapshot.id } as StoredProductTicket;
     if (current.automation !== PRODUCT_AUTOMATION || current.publicationStatus !== TipPublicationStatus.PUBLISHED
       || current.resultManualOverride || finished(current.status) || current.updatedAt !== expected.updatedAt
       || JSON.stringify(current.matches) !== JSON.stringify(expected.matches)) return false;
@@ -116,7 +118,7 @@ export async function applyProductResults(db: Firestore, expected: Tip, evidence
       const kickoff = productMatchKickoff(match, current.date);
       const same = fixture && Number.isFinite(kickoff) && matchesResultFixture({
         date: match.eventDate || current.date, kickoffAt: new Date(kickoff).toISOString(),
-        homeTeam: match.homeTeam, awayTeam: match.awayTeam,
+        homeTeam: match.homeTeam, awayTeam: match.awayTeam, league: match.league,
       }, fixture);
       if (!same) { review = true; unresolved++; return { ...match, status: TicketStatus.PENDING }; }
       if (row.provider) providers.add(row.provider);
@@ -141,7 +143,7 @@ export async function applyProductResults(db: Firestore, expected: Tip, evidence
     } as Tip);
     const publicTicket = plain(mapTicketForPublic(updated));
     const applyStats = await preparePublicStatsUpdate(transaction, path => reference(db, path), updated.id, settled ? publicTicket : null);
-    transaction.update(ref, { ...updated });
+    transaction.update(ref, { ...updated, resultCheckVersion: PRODUCT_RESULT_PROVIDER_VERSION });
     transaction.set(db.collection('publicTickets').doc(updated.id), publicTicket);
     const safePickIsPublic = updated.type === 'safe_pick'
       && [TicketStatus.PENDING, TicketStatus.POSTPONED].includes(updated.status);
@@ -168,10 +170,11 @@ export async function runProductResults(db: Firestore, resolve: ProductResultRes
   let snapshot = await (cursor ? base.startAfter(cursor) : base).get();
   if (!snapshot.size && cursor) snapshot = await base.get();
   const due = snapshot.docs.filter(doc => {
-    const tip = doc.data() as Tip;
+    const tip = doc.data() as StoredProductTicket;
     return tip.automation === PRODUCT_AUTOMATION && AUTOMATED_PRODUCTS.includes(getTicketProductType(tip) as AutomatedProduct)
       && tip.publicationStatus === TipPublicationStatus.PUBLISHED && !tip.resultManualOverride
-      && (!tip.nextResultCheckAt || Date.parse(tip.nextResultCheckAt) <= now.getTime())
+      && (tip.resultCheckVersion !== PRODUCT_RESULT_PROVIDER_VERSION
+        || !tip.nextResultCheckAt || Date.parse(tip.nextResultCheckAt) <= now.getTime())
       && tip.matches.some(match => !resolvedLeg(match, tip.date) && productMatchKickoff(match, tip.date) + 120 * 60000 <= now.getTime());
   });
   let checked = 0, updated = 0, processedId: string | undefined;
@@ -184,7 +187,7 @@ export async function runProductResults(db: Firestore, resolve: ProductResultRes
       if (resolvedLeg(match, tip.date) || !Number.isFinite(kickoff) || kickoff + 120 * 60000 > now.getTime()) continue;
       try {
         const found = await resolve({ id: match.id!, source: match.sourceProvider, fixtureId: match.providerFixtureId || match.externalMatchId,
-          date: match.eventDate || tip.date, homeTeam: match.homeTeam, awayTeam: match.awayTeam, kickoffAt: new Date(kickoff).toISOString() });
+          date: match.eventDate || tip.date, homeTeam: match.homeTeam, awayTeam: match.awayTeam, kickoffAt: new Date(kickoff).toISOString(), league: match.league });
         evidence.push({ matchId: match.id!, ...(found ? found : {}) });
       } catch { evidence.push({ matchId: match.id! }); }
     }

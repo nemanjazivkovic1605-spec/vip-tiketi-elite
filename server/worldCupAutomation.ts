@@ -6,6 +6,7 @@ import { mapTicketForPublic } from '../src/services/tickets/ticketMappers.js';
 import { applyDailyResult } from './dailyPublication.js';
 import { getSportsKey, requestSports, validDate } from './sportsApi.js';
 import { findFreeFixture, matchesResultFixture } from './freeFootballFeeds.js';
+import { findEspnResult } from './espnResults.js';
 import { evaluateFullTimePrediction } from '../src/utils/predictionResults.js';
 import { footballDataRegularScore, fullTimeFixtureScore, hasSettlingResult } from './resultScores.js';
 import { preparePublicStatsUpdate } from '../src/utils/publicStats.js';
@@ -39,7 +40,7 @@ type ApiOddsItem = {
 
 type ResolvedFixture = {
   fixture: ApiFixture;
-  provider: 'api-football' | 'football-data.org' | 'TheSportsDB' | 'OpenLigaDB';
+  provider: 'api-football' | 'football-data.org' | 'TheSportsDB' | 'OpenLigaDB' | 'ESPN';
 };
 
 type FootballDataMatch = {
@@ -351,7 +352,7 @@ const fetchSportsDbFixture = async (analysis: StoredDailyAnalysis): Promise<ApiF
 export const resolveFixtureForResult = async (analysis: StoredDailyAnalysis, allowSportsDb = true, productBackup = false): Promise<ResolvedFixture | null> => {
   const fixtureId = String(analysis.fixtureId || '');
   const lookup = { date: String(analysis.date || ''), homeTeam: String(analysis.homeTeam || ''),
-    awayTeam: String(analysis.awayTeam || ''), kickoffAt: analysis.kickoffAt };
+    awayTeam: String(analysis.awayTeam || ''), kickoffAt: analysis.kickoffAt, league: analysis.league };
   const apiFootballEnabled = Boolean(getSportsKey('football', productBackup));
   const options = { ttlMs: 2 * 60_000, productBackup };
   const partial: ResolvedFixture[] = [];
@@ -375,6 +376,13 @@ export const resolveFixtureForResult = async (analysis: StoredDailyAnalysis, all
       partial.push({ fixture, provider: fixture.sourceProvider });
     }
   } catch { /* Keep unresolved when none of the independent sources can verify the match. */ }
+
+  if (productBackup) {
+    try {
+      const fixture = await findEspnResult(lookup);
+      if (fixture) return { fixture, provider: 'ESPN' };
+    } catch { /* Keep the independent API-Football fallback available. */ }
+  }
 
   if (apiFootballEnabled && validDate(lookup.date)) {
     try {

@@ -379,6 +379,15 @@ test('preview cannot publish automatic tickets into the production database', as
   finally { if (previous === undefined) delete process.env.VERCEL_ENV; else process.env.VERCEL_ENV = previous; }
 });
 
+test('a new result provider gets one immediate attempt at an old unresolved ticket', async () => {
+  const db = new MemoryFirestore();
+  await publishProductTickets(db as any, date, pool(2), now);
+  const tip = saved(db, 'safe_pick');
+  db.documents.set(`tickets/${tip.id}`, { ...tip, nextResultCheckAt: new Date(later.getTime() + 3600000).toISOString() });
+  assert.ok((await runProductResults(db as any, async () => null, later)).checked > 0);
+  assert.equal((await runProductResults(db as any, async () => null, later)).checked, 0);
+});
+
 test('active category read layer exposes full tickets only to the existing authorized access level', () => {
   const full = buildProductTicket('elite_ticket', date, pool(), now)!;
   const summary = mapTicketForPublic(full);

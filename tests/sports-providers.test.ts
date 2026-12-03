@@ -6,6 +6,7 @@ import { getSportsKey } from '../server/sportsApi.ts';
 import { resultQueueCursor } from '../server/resultsQueue.ts';
 import { resolveFootballData } from '../server/footballData.ts';
 import { resolveFixtureForResult } from '../server/worldCupAutomation.ts';
+import { findEspnResult } from '../server/espnResults.ts';
 import { clearSportsDataCache, MAX_SPORTS_CACHE_ENTRIES, resolveSportsDataWithProviders } from '../src/services/sportsData/sportsDataProvider.ts';
 
 const fixture = mapOpenLigaMatch({ matchID: 12, matchDateTimeUTC: '2099-11-10T19:00:00Z', leagueName: '1. Bundesliga', leagueShortcut: 'bl1',
@@ -156,4 +157,29 @@ test('result lookup prefers a verified score to a stale fixture copy and falls b
     globalThis.fetch = original;
     for (const [key, value] of settings) if (value === undefined) delete process.env[key]; else process.env[key] = value;
   }
+});
+
+test('ESPN fallback accepts a finished league match with known aliases but rejects ET and a different kickoff', async () => {
+  const original = globalThis.fetch;
+  const date = '2095-11-29', kickoffAt = `${date}T15:15:00Z`;
+  const lookup = { date, kickoffAt, league: 'La Liga - Spain', homeTeam: 'Deportivo La Coruña', awayTeam: 'FC Barcelona' };
+  const competitors = [
+    { homeAway: 'away', team: { displayName: 'Barcelona' }, score: '5' },
+    { homeAway: 'home', team: { displayName: 'Deportivo' }, score: '1' },
+  ];
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    assert.equal(url.hostname, 'site.api.espn.com');
+    assert.equal(url.pathname, '/apis/site/v2/sports/soccer/esp.1/scoreboard');
+    const requested = url.searchParams.get('dates');
+    const extraTime = requested === '20951130';
+    return Response.json({ events: [{ competitions: [{ date: extraTime ? '2095-11-30T15:15:00Z' : kickoffAt, competitors,
+      status: { type: { name: extraTime ? 'STATUS_AFTER_EXTRA_TIME' : 'STATUS_FULL_TIME', completed: true } } }] }] });
+  };
+  try {
+    assert.deepEqual((await findEspnResult(lookup))?.score.fulltime, { home: 1, away: 5 });
+    assert.equal(await findEspnResult({ ...lookup, kickoffAt: `${date}T19:30:00Z` }), null);
+    assert.equal(await findEspnResult({ ...lookup, homeTeam: 'Deportivo Women' }), null);
+    assert.equal(await findEspnResult({ ...lookup, date: '2095-11-30', kickoffAt: '2095-11-30T15:15:00Z' }), null);
+  } finally { globalThis.fetch = original; }
 });
