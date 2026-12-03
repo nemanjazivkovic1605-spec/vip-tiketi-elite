@@ -30,7 +30,7 @@ const writeGateReason = !requestedWriteEnabled
   : null;
 async function writeJobSummary(input: Parameters<typeof formatCollectorJobSummary>[0]) {
   const path = process.env.GITHUB_STEP_SUMMARY;
-  if (path) await appendFile(path, `${formatCollectorJobSummary({ ...input, sourceExclusions })}\\n`);
+  if (path) await appendFile(path, `${formatCollectorJobSummary({ ...input, sourceExclusions })}\n`);
 }
 
 async function getOidcToken() {
