@@ -8,6 +8,7 @@ import type {
 } from "../../../types/footballAnalytics";
 import { AnalyticsTabs } from './AnalyticsWorkspace';
 import { matchDisplayDate, matchDisplayTime } from './AnalyticsMatchTable';
+import { useModalDismiss } from '../../../hooks/useModalDismiss';
 
 export const analyticDate = (date: string | null | undefined) => date ?
   new Intl.DateTimeFormat("sr-Latn-RS", {
@@ -78,6 +79,7 @@ export default function MatchAnalysisDetail({
     label: string;
     matches: AnalyticsMatch[];
   } | null>(null);
+  useModalDismiss(Boolean(drill), () => setDrill(null));
   const a = analysis,
     home = a.home[window],
     away = a.away[window];
@@ -278,6 +280,7 @@ export default function MatchAnalysisDetail({
       </div>
       {drill && (
         <div
+          role="presentation"
           className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 p-4"
           onClick={() => setDrill(null)}
         >
@@ -295,6 +298,7 @@ export default function MatchAnalysisDetail({
               <button
                 type="button"
                 aria-label="Zatvori uzorak"
+                className="flex h-11 w-11 shrink-0 items-center justify-center"
                 onClick={() => setDrill(null)}
               >
                 <X size={18} />

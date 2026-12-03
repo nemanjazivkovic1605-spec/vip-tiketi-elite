@@ -1665,7 +1665,7 @@ export default function AdminDashboard() {
               {isMobileMenuOpen ? <X /> : <Menu />}
             </button>
             <div className="flex items-center gap-4 ml-auto">
-               <div className="relative">
+               <div className="static md:relative">
                  <button
                    type="button"
                    onClick={() => setShowNotifications((value) => !value)}
@@ -1681,7 +1681,7 @@ export default function AdminDashboard() {
                  </button>
 
                  {showNotifications && (
-                   <div className="absolute right-0 top-12 z-50 w-80 overflow-hidden rounded-3xl border border-white/10 bg-neutral-950 shadow-2xl">
+                   <div className="absolute inset-x-4 top-full z-50 w-auto overflow-hidden rounded-3xl border border-white/10 bg-neutral-950 shadow-2xl md:inset-x-auto md:right-0 md:top-12 md:w-80">
                      <div className="border-b border-white/10 p-4">
                        <div className="text-sm font-black">Admin obavestenja</div>
                        <div className="text-[10px] uppercase tracking-widest text-neutral-500">{unreadNotifications.length} neprocitanih</div>
@@ -1802,7 +1802,7 @@ export default function AdminDashboard() {
                       />
                     </div>
 
-                    <div className="glass rounded-[2rem] overflow-x-auto">
+                    <div aria-label="Korisnička tabela; pomerajte vodoravno za dodatne kolone" role="region" tabIndex={0} className="glass rounded-[2rem] overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold-500">
                        <table className="w-full text-left border-collapse">
                           <thead>
                              <tr className="bg-white/5 text-[10px] text-neutral-500 uppercase font-black tracking-widest">

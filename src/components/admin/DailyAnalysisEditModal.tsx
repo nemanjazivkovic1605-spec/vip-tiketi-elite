@@ -5,6 +5,7 @@ import { DailyAnalysisItem, DailyAnalysisRiskLevel, DailyAnalysisStatus } from '
 import { evaluateDailyAnalysisStatus } from '../../services/dailyAnalysesService';
 import { dailyPublicationMetaFromInput, getDailyPublicationInputValue } from '../../utils/dailyPublication';
 import { formatLeagueName } from '../../utils/leagueMapper';
+import { useModalDismiss } from '../../hooks/useModalDismiss';
 
 type DailyAnalysisEditModalProps = {
   analysis: DailyAnalysisItem;
@@ -20,6 +21,7 @@ const getWriteErrorMessage = (action: string, writeError: unknown) => {
 };
 
 export default function DailyAnalysisEditModal({ analysis, onClose, onSave, onDelete }: DailyAnalysisEditModalProps) {
+  useModalDismiss(true, onClose);
   const [draft, setDraft] = useState<DailyAnalysisItem>({ ...analysis });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -90,18 +92,22 @@ export default function DailyAnalysisEditModal({ analysis, onClose, onSave, onDe
   };
 
   return (
-    <div className="fixed inset-0 z-[75] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+    <div role="presentation" onClick={onClose} className="fixed inset-0 z-[75] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
       <motion.div
         initial={{ opacity: 0, scale: 0.98, y: 12 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="daily-analysis-modal-heading"
+        onClick={(event) => event.stopPropagation()}
         className="glass relative max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-[2rem] border border-gold-500/20 p-5 md:p-7"
       >
-        <button type="button" onClick={onClose} className="absolute right-5 top-5 rounded-xl bg-white/5 p-2 text-neutral-500 hover:text-white" aria-label="Zatvori">
+        <button type="button" onClick={onClose} className="absolute right-5 top-5 z-20 flex h-12 w-12 items-center justify-center rounded-xl bg-white/5 text-neutral-500 hover:text-white" aria-label="Zatvori">
           <X size={19} />
         </button>
         <div className="mb-6 pr-12">
           <div className="mb-2 text-[10px] font-black uppercase tracking-[0.24em] text-gold-500">Admin analiza</div>
-          <h2 className="font-display text-2xl font-bold">Izmeni dnevni tip</h2>
+          <h2 id="daily-analysis-modal-heading" className="font-display text-2xl font-bold">Izmeni dnevni tip</h2>
         </div>
 
         <div className="grid gap-3 md:grid-cols-2">

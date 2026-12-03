@@ -108,7 +108,7 @@ export default function Results() {
           aria-label="Mesec rezultata"
           value={selectedMonth}
           onChange={(event) => setSelectedMonth(event.target.value)}
-          className="bg-white/[0.02] border border-white/5 rounded-2xl px-4 py-3 text-sm font-bold text-neutral-200 outline-none focus:border-gold-500/50"
+          className="w-full min-w-0 max-w-full bg-white/[0.02] border border-white/5 rounded-2xl px-4 py-3 text-sm font-bold text-neutral-200 outline-none focus:border-gold-500/50"
         >
           <option value="all">Svi meseci</option>
           {months.map((month) => (
@@ -119,7 +119,7 @@ export default function Results() {
         <select
           value={selectedLeague}
           onChange={(event) => setSelectedLeague(event.target.value)}
-          className="bg-white/[0.02] border border-white/5 rounded-2xl px-4 py-3 text-sm font-bold text-neutral-200 outline-none focus:border-gold-500/50"
+          className="w-full min-w-0 max-w-full bg-white/[0.02] border border-white/5 rounded-2xl px-4 py-3 text-sm font-bold text-neutral-200 outline-none focus:border-gold-500/50"
         >
           <option value="all">Sve lige</option>
           {leagues.map((league) => (
@@ -130,7 +130,7 @@ export default function Results() {
         <select
           value={selectedStatus}
           onChange={(event) => setSelectedStatus(event.target.value)}
-          className="bg-white/[0.02] border border-white/5 rounded-2xl px-4 py-3 text-sm font-bold text-neutral-200 outline-none focus:border-gold-500/50"
+          className="w-full min-w-0 max-w-full bg-white/[0.02] border border-white/5 rounded-2xl px-4 py-3 text-sm font-bold text-neutral-200 outline-none focus:border-gold-500/50"
         >
           <option value="all">Svi statusi</option>
           <option value={TicketStatus.WON}>PROSLO</option>

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { X, Plus, Trash2 } from 'lucide-react';
 import { Tip, Match, TicketStatus, TipPublicationStatus, type TicketProductType } from '../types';
 import { motion } from 'motion/react';
+import { useModalDismiss } from '../hooks/useModalDismiss';
 import {
   buildPublishedAt,
   calculateTotalOdds,
@@ -24,6 +25,7 @@ interface TipModalProps {
 }
 
 export default function TipModal({ onClose, onSave, initialData }: TipModalProps) {
+  useModalDismiss(true, onClose);
   const [isVip, setIsVip] = useState(initialData?.isVip ?? true);
   const [productType, setProductType] = useState<TicketProductType>(initialData ? getTicketProductType(initialData) : 'elite_ticket');
   const [date, setDate] = useState(initialData?.date ?? new Date().toISOString().split('T')[0]);
@@ -122,17 +124,21 @@ export default function TipModal({ onClose, onSave, initialData }: TipModalProps
   };
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center p-6 bg-black/80 backdrop-blur-sm">
+    <div role="presentation" onClick={onClose} className="fixed inset-0 z-[60] flex items-center justify-center p-6 bg-black/80 backdrop-blur-sm">
       <motion.div 
         initial={{ opacity: 0, scale: 0.95 }}
         animate={{ opacity: 1, scale: 1 }}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="tip-modal-heading"
+        onClick={(event) => event.stopPropagation()}
         className="glass w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-[3rem] p-8 md:p-12 relative"
       >
-        <button onClick={onClose} className="absolute top-8 right-8 text-neutral-500 hover:text-white">
+        <button type="button" aria-label="Zatvori" onClick={onClose} className="absolute top-5 right-5 z-20 flex h-12 w-12 items-center justify-center rounded-full text-neutral-500 hover:text-white">
           <X size={24} />
         </button>
 
-        <h2 className="text-3xl font-display font-bold mb-8">{initialData ? 'Izmeni Tip' : 'Novi Tip'}</h2>
+        <h2 id="tip-modal-heading" className="text-3xl font-display font-bold mb-8">{initialData ? 'Izmeni Tip' : 'Novi Tip'}</h2>
 
         <div className="space-y-8">
            {/* Basic Info */}

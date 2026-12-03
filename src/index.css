@@ -67,6 +67,35 @@
   box-shadow: 0 0 40px rgba(255, 157, 26, 0.4);
 }
 
+/* Keep flex/grid items shrinkable and let unbroken user text wrap instead of widening the page. */
+:where(.flex, .grid) > * {
+  min-width: 0;
+}
+
+body {
+  overflow-wrap: anywhere;
+}
+
+:where(input, select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+:where(main, section, article, header, footer, nav, form, dialog, [role='dialog']) {
+  min-width: 0;
+}
+
+:where(main, section, article, header, footer, nav, form, dialog, [role='dialog'])
+  :where(h1, h2, h3, p, a, span, strong, small, dd, dt, li, summary, td, th, label) {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 768px) {
+  :where(input:not([type='checkbox']):not([type='radio']), select, textarea, [contenteditable='true']) {
+    font-size: max(16px, 1em);
+  }
+}
+
 @keyframes elite-ticker-scroll {
   from {
     transform: translate3d(0, 0, 0);

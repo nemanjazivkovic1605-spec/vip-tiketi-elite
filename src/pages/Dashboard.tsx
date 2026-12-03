@@ -66,8 +66,8 @@ export default function Dashboard() {
   return (
     <div className="max-w-7xl mx-auto px-6 py-10">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 mb-12">
-        <div>
-          <h1 className="text-4xl font-display font-bold mb-2">Zdravo, <span className="gold-text">{user?.displayName || 'Šampione'}</span>!</h1>
+        <div className="min-w-0">
+          <h1 className="text-2xl sm:text-4xl font-display font-bold mb-2">Zdravo, <span className="gold-text">{user?.displayName || 'Šampione'}</span>!</h1>
           <p className="text-neutral-400">Dobrodošao nazad u svoj profitabilni hub.</p>
         </div>
 

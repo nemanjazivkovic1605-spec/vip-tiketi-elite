@@ -250,7 +250,7 @@ export default function Faq() {
             </div>
             <a
               href="mailto:support@eliteviptips.com"
-              className="inline-flex w-fit items-center gap-3 rounded-xl border border-gold-500/30 bg-black px-5 py-3 text-sm font-black uppercase tracking-widest text-gold-400 transition-all hover:-translate-y-0.5 hover:border-gold-500 hover:shadow-lg hover:shadow-gold-500/20"
+              className="inline-flex w-full max-w-full items-center gap-3 rounded-xl border border-gold-500/30 bg-black px-5 py-3 text-sm font-black uppercase tracking-widest text-gold-400 transition-all hover:-translate-y-0.5 hover:border-gold-500 hover:shadow-lg hover:shadow-gold-500/20 md:w-fit"
             >
               <Mail size={17} />
               support@eliteviptips.com

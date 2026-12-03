@@ -21,6 +21,7 @@ import {
 import { formatLeagueName } from '../../utils/leagueMapper';
 import { getTicketProductType } from '../../utils/ticketProduct';
 import { mockTipsService } from '../../services/mockTips';
+import { useModalDismiss } from '../../hooks/useModalDismiss';
 
 type TicketKind = 'SINGL' | 'DUBL' | 'COMBO';
 
@@ -66,6 +67,7 @@ const ensureKindMatchCount = (matches: Match[], kind: TicketKind) => {
 };
 
 export default function TicketEditModal({ tip, onClose, onSave, onDelete }: TicketEditModalProps) {
+  useModalDismiss(true, onClose);
   const [draft, setDraft] = useState<Tip>(() => {
     const meta = getTicketPublicationMeta(tip);
     return {
@@ -271,20 +273,24 @@ export default function TicketEditModal({ tip, onClose, onSave, onDelete }: Tick
   };
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+    <div role="presentation" onClick={onClose} className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
       <motion.div
         initial={{ opacity: 0, y: 20, scale: 0.97 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 12, scale: 0.97 }}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="admin-ticket-modal-heading"
+        onClick={(event) => event.stopPropagation()}
         className="glass w-full max-w-6xl max-h-[92vh] overflow-y-auto rounded-[2.5rem] border-gold-500/20 p-6 md:p-8 relative"
       >
-        <button onClick={onClose} className="absolute top-6 right-6 p-2 bg-white/5 rounded-xl text-neutral-500 hover:text-white transition-colors">
+        <button onClick={onClose} type="button" aria-label="Zatvori" className="absolute top-5 right-5 z-20 flex h-12 w-12 items-center justify-center bg-white/5 rounded-xl text-neutral-500 hover:text-white transition-colors">
           <X size={20} />
         </button>
 
         <div className="mb-8 pr-12">
           <div className="text-[10px] text-gold-500 font-black uppercase tracking-[0.24em] mb-2">Admin tiket</div>
-          <h2 className="text-3xl font-display font-bold">Izmeni tiket</h2>
+          <h2 id="admin-ticket-modal-heading" className="text-3xl font-display font-bold">Izmeni tiket</h2>
           {tip.historicalImport && (
             <details className="mt-4 rounded-lg border border-white/10 bg-black/20 p-3 text-xs text-neutral-400">
               <summary className="cursor-pointer text-gold-300">Uvoz iz CSV-a · {draft.historicalImport.verification === 'confirmed' ? 'Rezultat potvrđen' : 'Rezultat nije nezavisno potvrđen'}</summary>

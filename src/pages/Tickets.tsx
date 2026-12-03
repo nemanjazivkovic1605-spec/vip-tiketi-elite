@@ -22,6 +22,7 @@ import { mapActiveTicketForAccess } from '../services/tickets/ticketMappers';
 import { ticketPurchasesService } from '../services/ticketPurchasesService';
 import { SINGLE_TICKET_PRODUCTS, type SingleTicketProductId } from '../utils/ticketPurchases';
 import { isActiveTicketView } from '../utils/ticketView';
+import { useModalDismiss } from '../hooks/useModalDismiss';
 
 const getTicketVisuals = (status: TicketStatus) => {
   if (status === TicketStatus.WON) {
@@ -122,6 +123,7 @@ export default function Tickets() {
   const [hasMoreTips, setHasMoreTips] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [purchaseAccess, setPurchaseAccess] = useState<{ userId: string; ids: string[] }>({ userId: '', ids: [] });
+  useModalDismiss(Boolean(accessMessage), () => setAccessMessage(''));
   const requestVersion = useRef(0);
 
   useEffect(() => {
@@ -195,6 +197,7 @@ export default function Tickets() {
     ? tips.map(tip => mapActiveTicketForAccess(tip, tip, { canAccessFree, canAccessVip: canAccessVip || isAdmin, purchasedTicketIds }))
     : tips.filter(tip => [TicketStatus.WON, TicketStatus.LOST, TicketStatus.REFUND].includes(tip.status)), [tips, isActiveView, canAccessFree, canAccessVip, isAdmin, purchaseAccess, user?.id]);
   const selectedTip = selectedTipState ? accessibleTips.find(tip => tip.id === selectedTipState.id) || null : null;
+  useModalDismiss(Boolean(selectedTip), () => setSelectedTip(null));
   const filteredTips = useMemo(() => accessibleTips.filter((tip) => {
     const matchesStatus = filter === 'all' || tip.status === filter;
     const matchesType = typeFilter === 'all' || getTicketProductType(tip) === typeFilter;
@@ -569,6 +572,7 @@ export default function Tickets() {
       <AnimatePresence>
         {selectedTip && selectedVisuals && (
           <motion.div
+            role="presentation"
             className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -580,12 +584,15 @@ export default function Tickets() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 12, scale: 0.97 }}
               onClick={(event) => event.stopPropagation()}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="ticket-details-heading"
               className={`relative w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-[2rem] border p-6 md:p-8 ${selectedVisuals.card}`}
             >
               <button
                 type="button"
                 onClick={() => setSelectedTip(null)}
-                className="absolute right-5 top-5 p-2 rounded-full bg-black/40 border border-white/10 text-neutral-400 hover:text-white transition-colors"
+                className="absolute right-5 top-5 z-20 flex h-12 w-12 items-center justify-center rounded-full bg-black/40 border border-white/10 text-neutral-400 hover:text-white transition-colors"
                 aria-label="Zatvori detalje tiketa"
               >
                 <X size={18} />
@@ -605,7 +612,7 @@ export default function Tickets() {
                   </span>
                 </div>
 
-                <h2 className="text-3xl font-display font-black mb-2">Detalji tiketa</h2>
+                <h2 id="ticket-details-heading" className="text-3xl font-display font-black mb-2">Detalji tiketa</h2>
                 <div className="mb-3 space-y-1 text-xs font-black uppercase tracking-[0.22em] text-neutral-500">
                   <p>Objavljeno: {formatPublishedAt(selectedTip)}</p>
                   <p>Početak meča: {formatFirstMatchAt(selectedTip)}</p>
@@ -647,6 +654,7 @@ export default function Tickets() {
       <AnimatePresence>
         {accessMessage && (
           <motion.div
+            role="presentation"
             className="fixed inset-0 z-[80] flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -658,10 +666,13 @@ export default function Tickets() {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 10, scale: 0.96 }}
               onClick={(event) => event.stopPropagation()}
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="ticket-analysis-locked-heading"
               className="max-w-md rounded-[2rem] border border-gold-500/25 bg-neutral-950 p-7 text-center shadow-2xl shadow-gold-500/10"
             >
               <Lock className="mx-auto mb-4 text-gold-500" size={34} />
-              <h3 className="mb-3 text-xl font-display font-black">Analiza je zaključana</h3>
+              <h3 id="ticket-analysis-locked-heading" className="mb-3 text-xl font-display font-black">Analiza je zaključana</h3>
               <p className="text-sm leading-7 text-neutral-400">{accessMessage}</p>
               <p className="mt-2 text-sm leading-7 text-neutral-400">
                 Aktiviraj VIP pristup da pročitaš kompletnu analizu meča i razloge tipa.
@@ -673,7 +684,7 @@ export default function Tickets() {
                 <button
                   type="button"
                   onClick={() => setAccessMessage('')}
-                  className="flex-1 rounded-2xl border border-white/10 px-5 py-3 text-xs font-black uppercase tracking-widest text-neutral-300"
+                  className="flex min-h-11 flex-1 items-center justify-center rounded-2xl border border-white/10 px-5 py-3 text-xs font-black uppercase tracking-widest text-neutral-300"
                 >
                   Zatvori
                 </button>

@@ -6,6 +6,7 @@ import React, {
   useState,
 } from "react";
 import { Link } from "react-router-dom";
+import { useModalDismiss } from "../../hooks/useModalDismiss";
 import {
   CalendarDays,
   Database,
@@ -91,6 +92,12 @@ export default function FootballAnalytics() {
     [busy, setBusy] = useState(""),
     [loading, setLoading] = useState(true),
     [detailLoading, setDetailLoading] = useState(false);
+  const closeDetail = useCallback(() => {
+    ++detailRequest.current;
+    setDetail(null);
+    setDetailLoading(false);
+  }, []);
+  useModalDismiss(Boolean(detail || detailLoading), closeDetail);
   const [coverageLimit, setCoverageLimit] = useState(20),
     [offset, setOffset] = useState(0);
   const runController = useRef<AbortController | null>(null),
@@ -653,12 +660,9 @@ export default function FootballAnalytics() {
       </main>
       {(detail || detailLoading) && (
         <div
+          role="presentation"
           className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-3 md:p-6"
-          onClick={() => {
-            ++detailRequest.current;
-            setDetail(null);
-            setDetailLoading(false);
-          }}
+          onClick={closeDetail}
         >
           <div
             role="dialog"
@@ -669,13 +673,9 @@ export default function FootballAnalytics() {
           >
             <button
               type="button"
-              className="mb-3 ml-auto flex p-1 text-neutral-400"
+              className="mb-3 ml-auto flex h-11 w-11 items-center justify-center text-neutral-400"
               aria-label="Zatvori analizu"
-              onClick={() => {
-                ++detailRequest.current;
-                setDetail(null);
-                setDetailLoading(false);
-              }}
+              onClick={closeDetail}
             >
               <X size={20} />
             </button>
