@@ -1,6 +1,12 @@
 const UNKNOWN_LEAGUE = 'Nepoznata liga';
 
 const LEAGUE_NAMES: Record<string, string> = {
+  // Common explicit provider/import labels for the English top flight.
+  'ENGLISH PREMIER LEAGUE': 'Premier League',
+  'ENGLAND PREMIER LEAGUE': 'Premier League',
+  'ENGLAND: PREMIER LEAGUE': 'Premier League',
+  EPL: 'Premier League',
+  'PREMIER LEAGUE (ENGLAND)': 'Premier League',
   E0: 'Premier League',
   E1: 'Championship',
   E2: 'League One',
