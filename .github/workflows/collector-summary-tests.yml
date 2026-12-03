@@ -6,6 +6,7 @@ on:
       - codex/collector-freshness-dedupe
     paths:
       - 'server/publicFootball/collectorSummary.ts'
+      - 'scripts/collect-public-football.ts'
       - 'tests/collector-summary.test.ts'
       - '.github/workflows/collector-summary-tests.yml'
 
