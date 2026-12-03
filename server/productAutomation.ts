@@ -17,7 +17,7 @@ const finished = (status?: TicketStatus) => [TicketStatus.WON, TicketStatus.LOST
 const stateRef = (db: Firestore, date: string) => db.collection('dailyAutomation').doc(`products-${date}`);
 const reference = (db: Firestore, path: string) => db.doc(path);
 const writesAllowed = () => !process.env.VERCEL_ENV || process.env.VERCEL_ENV === 'production' || Boolean(process.env.FIRESTORE_EMULATOR_HOST);
-const PRODUCT_RESULT_PROVIDER_VERSION = 2;
+const PRODUCT_RESULT_PROVIDER_VERSION = 3;
 type StoredProductTicket = Tip & { resultCheckVersion?: number };
 export const productMatchFingerprint = (match: Match, date: string) => createHash('sha256').update(JSON.stringify([
   match.id, match.homeTeam, match.awayTeam, match.league, match.eventDate || date, match.eventTime || match.time, match.prediction,

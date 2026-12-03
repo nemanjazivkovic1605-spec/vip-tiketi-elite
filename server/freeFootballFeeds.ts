@@ -39,11 +39,13 @@ export const matchesResultFixture = (lookup: ResultFixtureLookup, item: {
 };
 const score = (value: any) => value !== null && value !== undefined && value !== '' && Number.isInteger(Number(value)) && Number(value) >= 0 ? Number(value) : null;
 
-export function cachedSportsJson(url: URL, headers: Record<string, string> = {}, ttl = 5 * 60000): Promise<any> {
-  const key = createHash('sha256').update(`${url}:${JSON.stringify(headers)}`).digest('hex');
+export function cachedSportsJson(url: URL, headers: Record<string, string> = {}, ttl = 5 * 60000,
+  options: { useDefaultUserAgent?: boolean } = {}): Promise<any> {
+  const requestHeaders = options.useDefaultUserAgent ? headers : { 'User-Agent': 'EliteVipTips/1.0 (support@eliteviptips.com)', ...headers };
+  const key = createHash('sha256').update(`${url}:${JSON.stringify(requestHeaders)}`).digest('hex');
   const previous = cache.get(key);
   if (previous && (previous.pending || previous.until > Date.now() && Date.now() - previous.createdAt < ttl)) return previous.task;
-  const account = createHash('sha256').update(`${url.origin}:${JSON.stringify(headers)}:${url.searchParams.get('apiKey') || ''}`).digest('hex');
+  const account = createHash('sha256').update(`${url.origin}:${JSON.stringify(requestHeaders)}:${url.searchParams.get('apiKey') || ''}`).digest('hex');
   const gate = (queues.get(account) || Promise.resolve()).then(async () => {
     if ((unavailableUntil.get(account) || 0) > Date.now()) throw new Error('Sports provider cooling down.');
     const delay = Math.max(0, (nextRequest.get(account) || 0) - Date.now());
@@ -53,7 +55,7 @@ export function cachedSportsJson(url: URL, headers: Record<string, string> = {},
   });
   queues.set(account, gate.catch(() => undefined));
   let entry: { until: number; createdAt: number; pending: boolean; task: Promise<any> };
-  const task = gate.then(() => fetch(url, { headers: { 'User-Agent': 'EliteVipTips/1.0 (support@eliteviptips.com)', ...headers }, signal: AbortSignal.timeout(10000) }))
+  const task = gate.then(() => fetch(url, { headers: requestHeaders, signal: AbortSignal.timeout(10000) }))
     .then(async (response) => {
       if (!response.ok) {
         if ([401, 403, 429].includes(response.status)) unavailableUntil.set(account, Date.now() + (response.status === 429 ? 60000 : 30 * 60000));

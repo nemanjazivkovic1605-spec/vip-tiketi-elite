@@ -28,7 +28,9 @@ export async function findEspnResult(lookup: ResultFixtureLookup) {
   const day = kickoff.toISOString().slice(0, 10).replace(/-/g, '');
   const url = new URL(`https://site.api.espn.com/apis/site/v2/sports/soccer/${leagueId}/scoreboard`);
   url.searchParams.set('dates', day);
-  const data: { events?: { competitions?: Competition[] }[] } = await cachedSportsJson(url, {}, 2 * 60_000);
+  const data: { events?: { competitions?: Competition[] }[] } = await cachedSportsJson(
+    url, { Accept: 'application/json' }, 2 * 60_000, { useDefaultUserAgent: true },
+  );
   const candidates = (Array.isArray(data.events) ? data.events : []).flatMap(event =>
     Array.isArray(event.competitions) ? event.competitions : [],
   ).flatMap(match => {
