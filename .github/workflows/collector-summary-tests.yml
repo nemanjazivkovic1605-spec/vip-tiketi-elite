@@ -1,0 +1,24 @@
+name: Collector summary unit tests
+
+on:
+  push:
+    branches:
+      - codex/collector-freshness-dedupe
+    paths:
+      - 'server/publicFootball/collectorSummary.ts'
+      - 'tests/collector-summary.test.ts'
+      - '.github/workflows/collector-summary-tests.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  summary:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Test summary output with fixtures only
+        run: node --experimental-strip-types --test tests/collector-summary.test.ts
