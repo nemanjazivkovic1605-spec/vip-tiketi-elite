@@ -67,12 +67,13 @@ export const createPublicFootballHandler=(load:()=>Promise<PublicSnapshot|Public
     if(action==='league'&&!data.league||action==='match'&&!data.match||action==='team'&&!data.team||action==='pair'&&!data.pair)return error(404,'Za ovaj izbor nema javno dostupnih podataka.');
     if(html&&data.pair&&route&&url.pathname!==pairPath(data.pair.first,data.pair.second))return redirect(pairPath(data.pair.first,data.pair.second));
     if(html){
+      if(freshness?.stale)data.dataStale=true;
       response.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'");
       return sendCached(200,renderPublicFootball(data,url.searchParams),'text/html; charset=utf-8');
     }
     response.setHeader('X-Robots-Tag','noindex');
     const publicData=JSON.parse(JSON.stringify(data)) as Record<string,any>;
-    for(const key of ['lastUpdatedAt','truncated','dataSnapshotAt','dataStale','dataStaleReason','unavailableLeagues','coverageWarnings'])delete publicData[key];
+    for(const key of ['lastUpdatedAt','collectorSync','truncated','dataSnapshotAt','dataStale','dataStaleReason','unavailableLeagues','coverageWarnings'])delete publicData[key];
     const stripCheckTimestamp=(match:Record<string,any>)=>{if(match)delete match.checkedAt;};
     stripCheckTimestamp(publicData.match);
     for(const row of publicData.rows||[]){delete row.missing;stripCheckTimestamp(row.match);}
