@@ -11,7 +11,8 @@ import { leaguePath, matchPath, pairPath, teamPath, publicTeamSlug } from './pat
 import { Form, Metric, ResultTable, publicDate as date, publicPercent as percent, publicScore as score } from './components.js';
 import { DirectoryView, TeamOverview, PairOverview } from './entityViews.js';
 import { publicPageSeo } from './seo.js';
-import { finderScheduleLeagues, type FinderSchedule, type FinderScheduleLeague } from './finderSchedule.js';
+import type { FinderSchedule, FinderScheduleLeague } from './finderSchedule.js';
+import { auditedFinderLeagueOptions } from './finderLeagueOptions.js';
 import { canonicalHistoricalLeague } from './historicalLeagueSpecs.js';
 export { leaguePath, matchPath } from './paths.js';
 
@@ -55,9 +56,11 @@ function MatchRow({row}:{row:PublicMatchPreview;key?:React.Key}) {
 }
 function Filters({data,catalog,league}:{data:PublicFootballPageData;catalog:readonly FinderScheduleLeague[];league:string}) {
   const filters=data.filters;
-  const offered: readonly FinderScheduleLeague[] = catalog.length ? catalog : finderScheduleLeagues;
-  const leagues = new Map<string, string>(offered.map(league => [league.slug, league.country ? `${country(league.country)} · ${league.name}` : league.name] as const));
+  const leagues = new Map<string, string>(catalog.map(league => [league.slug, league.country ? `${country(league.country)} · ${league.name}` : league.name] as const));
   for (const league of data.leagues) if (!leagues.has(league.slug)) leagues.set(league.slug, league.name);
+  for(const [slug,name,region]of auditedFinderLeagueOptions){
+    if(!leagues.has(slug))leagues.set(slug,region?`${country(region)} · ${name}`:name);
+  }
   const selection=leagues.has(league)?league:leagues.has(filters.league)?filters.league
     :[...leagues.keys()].find(slug=>canonicalHistoricalLeague(slug)===filters.league)??filters.league;
   return <form className="fp-filters" action="/match-finder" method="get"><div className="fp-filter-title"><SlidersHorizontal size={16}/><h2>Pronađi utakmicu</h2></div><div className="fp-filter-grid"><label>Liga<select name="league" defaultValue={selection}><option value="">Pregled dostupnih liga</option>{[...leagues].map(([slug,name])=><option key={slug} value={slug}>{name}</option>)}</select></label><label>Od<input name="from" type="date" defaultValue={filters.from} min={data.today} max={addDays(data.today,30)}/></label><label>Do<input name="to" type="date" defaultValue={filters.to} min={data.today} max={addDays(data.today,30)}/></label><label>Tim<input name="search" type="search" maxLength={60} defaultValue={filters.search} placeholder="Naziv tima"/></label><label>Forma bar jednog tima ≥ %<input name="form" type="number" min="0" max="100" defaultValue={filters.form??''}/></label><label>Over 2.5 oba tima ≥ %<input name="over25" type="number" min="0" max="100" defaultValue={filters.over25??''}/></label><label>GG oba tima ≥ %<input name="btts" type="number" min="0" max="100" defaultValue={filters.btts??''}/></label><label>Ukupno preokreta ≥<input name="comebacks" type="number" min="0" max="5" defaultValue={filters.comeBacks??''}/></label><label>Minimalni uzorak po timu<select name="sample" defaultValue={filters.sample}>{[1,2,3,4,5].map(value=><option key={value} value={value}>{value} od poslednjih 5</option>)}</select></label><div className="fp-filter-actions"><button type="submit" className="fp-button fp-primary"><Search size={15}/>Pronađi</button><a className="fp-button" href="/match-finder">Resetuj</a></div></div><p className="fp-caption">Forma je udeo osvojenih bodova u poslednjih 5 završenih utakmica. Statistički filteri traže dovoljan uzorak za oba tima. Za dodatni raspored pojedinačne lige izaberite je u meniju. Nepoznati podaci nisu nule.</p></form>;
