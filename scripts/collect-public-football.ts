@@ -23,7 +23,7 @@ const writeGateReason = !requestedWriteEnabled
   : !writeEnabled ? 'The extra OpenLigaDB write gate currently disables the collector write path.' : null;
 async function writeJobSummary(input: Parameters<typeof formatCollectorJobSummary>[0]) {
   const path = process.env.GITHUB_STEP_SUMMARY;
-  if (path) await appendFile(path, `${formatCollectorJobSummary(input)}\\n`);
+  if (path) await appendFile(path, `${formatCollectorJobSummary(input)}\n`);
 }
 
 async function getOidcToken() {
