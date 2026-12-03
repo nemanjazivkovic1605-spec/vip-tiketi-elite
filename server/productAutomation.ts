@@ -8,7 +8,7 @@ import { evaluateFullTimePrediction } from '../src/utils/predictionResults.js';
 import { fullTimeFixtureScore } from './resultScores.js';
 import { matchesResultFixture } from './freeFootballFeeds.js';
 import { resultQueueCursor } from './resultsQueue.js';
-import { localDate } from './sportsApi.js';
+import { addDays, localDate } from './sportsApi.js';
 import { AUTOMATED_PRODUCTS, PRODUCT_AUTOMATION, buildProductTicket, loadProductPicks, productMatchKickoff,
   productSettlement, productTicketId, type AutomatedProduct, type ProductPick } from './productTickets.js';
 
@@ -166,19 +166,26 @@ export async function runProductResults(db: Firestore, resolve: ProductResultRes
   if (!writesAllowed()) return { checked: 0, updated: 0, skippedPreview: true };
   const cursorRef = db.collection('automationState').doc('product-results');
   const cursor = String((await cursorRef.get()).data()?.cursorId || '');
-  const base = db.collection('tickets').where('status', 'in', [TicketStatus.PENDING, TicketStatus.POSTPONED]).orderBy(FieldPath.documentId()).limit(60);
+  const tickets = db.collection('tickets');
+  const base = tickets.where('status', 'in', [TicketStatus.PENDING, TicketStatus.POSTPONED]).orderBy(FieldPath.documentId()).limit(60);
   let snapshot = await (cursor ? base.startAfter(cursor) : base).get();
   if (!snapshot.size && cursor) snapshot = await base.get();
-  const due = snapshot.docs.filter(doc => {
-    const tip = doc.data() as StoredProductTicket;
-    return tip.automation === PRODUCT_AUTOMATION && AUTOMATED_PRODUCTS.includes(getTicketProductType(tip) as AutomatedProduct)
+  const today = localDate(now);
+  const recent = await db.getAll(...Array.from({ length: 7 }, (_, offset) => tickets.doc(productTicketId(addDays(today, -offset), 'safe_pick'))));
+  const isDue = (doc: (typeof recent)[number]) => {
+    const tip = doc.data() as StoredProductTicket | undefined;
+    return tip && [TicketStatus.PENDING, TicketStatus.POSTPONED].includes(tip.status)
+      && tip.automation === PRODUCT_AUTOMATION && AUTOMATED_PRODUCTS.includes(getTicketProductType(tip) as AutomatedProduct)
       && tip.publicationStatus === TipPublicationStatus.PUBLISHED && !tip.resultManualOverride
       && (tip.resultCheckVersion !== PRODUCT_RESULT_PROVIDER_VERSION
         || !tip.nextResultCheckAt || Date.parse(tip.nextResultCheckAt) <= now.getTime())
       && tip.matches.some(match => !resolvedLeg(match, tip.date) && productMatchKickoff(match, tip.date) + 120 * 60000 <= now.getTime());
-  });
+  };
+  const priority = recent.filter(isDue).slice(0, 5);
+  const priorityIds = new Set(priority.map(doc => doc.id));
+  const due = snapshot.docs.filter(doc => !priorityIds.has(doc.id) && isDue(doc));
   let checked = 0, updated = 0, processedId: string | undefined;
-  for (const doc of due.slice(0, 10)) {
+  for (const doc of [...priority, ...due].slice(0, 10)) {
     if (Date.now() >= deadline) break;
     const tip = { ...doc.data(), id: doc.id } as Tip, evidence: ProductEvidence[] = [];
     for (const match of tip.matches) {
@@ -193,7 +200,7 @@ export async function runProductResults(db: Firestore, resolve: ProductResultRes
     }
     if (evidence.length && await applyProductResults(db, tip, evidence, now)) updated++;
     checked++;
-    processedId = doc.id;
+    if (!priorityIds.has(doc.id)) processedId = doc.id;
   }
   const next = resultQueueCursor(snapshot.docs.map(doc => doc.id), due.map(doc => doc.id), processedId);
   if (cursor !== next) await cursorRef.set({ cursorId: next, updatedAt: now.toISOString() });

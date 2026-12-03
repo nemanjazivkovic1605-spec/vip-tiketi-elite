@@ -388,6 +388,18 @@ test('a new result provider gets one immediate attempt at an old unresolved tick
   assert.equal((await runProductResults(db as any, async () => null, later)).checked, 0);
 });
 
+test('recent Safe Pick results have priority over an older results backlog', async () => {
+  const db = new MemoryFirestore();
+  await publishProductTickets(db as any, date, pool(), now);
+  const safe = saved(db, 'safe_pick'), elite = saved(db);
+  for (let index = 0; index < 11; index++) {
+    db.documents.set(`tickets/archived-${index}`, { ...elite, id: `archived-${index}` });
+  }
+  const lookups: string[] = [];
+  await runProductResults(db as any, async lookup => { lookups.push(lookup.id); return null; }, later);
+  assert.deepEqual(lookups.slice(0, 2), safe.matches.map(match => match.id));
+});
+
 test('active category read layer exposes full tickets only to the existing authorized access level', () => {
   const full = buildProductTicket('elite_ticket', date, pool(), now)!;
   const summary = mapTicketForPublic(full);

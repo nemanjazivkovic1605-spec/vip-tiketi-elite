@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 export class MemoryFirestore {
   documents = new Map<string, any>();
   private queue = Promise.resolve();
+  async getAll(...refs: any[]) { return refs.map(ref => this.snapshot(ref)); }
   doc(path: string): any {
     return { path, id: path.split('/').at(-1), get: async () => this.snapshot({ path }),
       set: async (data: any, options?: any) => this.documents.set(path, options?.merge ? { ...this.documents.get(path), ...data } : data) };

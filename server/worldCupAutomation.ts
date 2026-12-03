@@ -369,6 +369,13 @@ export const resolveFixtureForResult = async (analysis: StoredDailyAnalysis, all
     }
   }
 
+  if (productBackup) {
+    try {
+      const fixture = await findEspnResult(lookup);
+      if (fixture) return { fixture, provider: 'ESPN' };
+    } catch { /* Continue with the independent fixture providers. */ }
+  }
+
   try {
     const fixture = await findFreeFixture(lookup, allowSportsDb);
     if (fixture) {
@@ -376,13 +383,6 @@ export const resolveFixtureForResult = async (analysis: StoredDailyAnalysis, all
       partial.push({ fixture, provider: fixture.sourceProvider });
     }
   } catch { /* Keep unresolved when none of the independent sources can verify the match. */ }
-
-  if (productBackup) {
-    try {
-      const fixture = await findEspnResult(lookup);
-      if (fixture) return { fixture, provider: 'ESPN' };
-    } catch { /* Keep the independent API-Football fallback available. */ }
-  }
 
   if (apiFootballEnabled && validDate(lookup.date)) {
     try {
