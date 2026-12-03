@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildCandidate, buildCandidates, isUpcomingFixture, selectDailyPicks, type Fixture, type Odds, type Prediction } from '../server/dailyPickSelection.ts';
-import { applyDailyResult, publicationSlots, publishDailyCandidates } from '../server/dailyPublication.ts';
+import { applyDailyResult, publicationSlots, publishDailyCandidates, selectDailyPublicationCandidates } from '../server/dailyPublication.ts';
 import { evaluateFullTimePrediction } from '../src/utils/predictionResults.ts';
 import { isCronRequest } from '../server/adminAuth.ts';
 import { validateFootballRequest } from '../server/footballData.ts';
@@ -207,6 +207,21 @@ test('manual picks consume the daily slots too', () => {
   assert.deepEqual(publicationSlots([
     { id: 'manual-1', access: 'FREE' }, { id: 'manual-2', access: 'FREE' },
   ], 3), ['FREE', 'VIP', 'VIP']);
+});
+
+test('configured extra FREE slot reopens a fully reserved default day for preview', () => {
+  const reserved = [
+    ...Array.from({ length: 3 }, (_, index) => ({ id: `existing-free-${index}`, access: 'FREE' as const })),
+    ...Array.from({ length: 3 }, (_, index) => ({ id: `existing-vip-${index}`, access: 'VIP' as const })),
+  ];
+  const date = '2099-11-10';
+  const available = [candidate()];
+  assert.equal(publicationSlots(reserved, 3).length, 0);
+  assert.equal(selectDailyPublicationCandidates(date, available, reserved, now, 3).length, 0);
+  assert.deepEqual(publicationSlots(reserved, 4), ['FREE']);
+  const preview = selectDailyPublicationCandidates(date, available, reserved, now, 4);
+  assert.equal(preview.length, 1);
+  assert.equal(preview[0].access, 'FREE');
 });
 
 test('settles from the latest edited prediction and strips VIP text from public history', async () => {
