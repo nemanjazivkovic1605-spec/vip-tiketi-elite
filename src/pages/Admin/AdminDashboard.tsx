@@ -1665,7 +1665,7 @@ export default function AdminDashboard() {
               {isMobileMenuOpen ? <X /> : <Menu />}
             </button>
             <div className="flex items-center gap-4 ml-auto">
-               <div className="static md:relative">
+               <div>
                  <button
                    type="button"
                    onClick={() => setShowNotifications((value) => !value)}
@@ -1681,7 +1681,7 @@ export default function AdminDashboard() {
                  </button>
 
                  {showNotifications && (
-                   <div className="absolute inset-x-4 top-full z-50 w-auto overflow-hidden rounded-3xl border border-white/10 bg-neutral-950 shadow-2xl md:inset-x-auto md:right-0 md:top-12 md:w-80">
+                   <div className="absolute inset-x-4 top-full z-50 w-auto overflow-hidden rounded-3xl border border-white/10 bg-neutral-950 shadow-2xl md:left-auto md:right-8 md:w-80 md:max-w-[calc(100%-4rem)]">
                      <div className="border-b border-white/10 p-4">
                        <div className="text-sm font-black">Admin obavestenja</div>
                        <div className="text-[10px] uppercase tracking-widest text-neutral-500">{unreadNotifications.length} neprocitanih</div>
