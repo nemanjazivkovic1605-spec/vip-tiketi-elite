@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mapOpenLigaMatch, mapSportsDbEvent, mapFootballDataMatch, cachedSportsJson, teamKey } from '../server/freeFootballFeeds.ts';
+import { mapOpenLigaMatch, mapSportsDbEvent, mapFootballDataMatch, cachedSportsJson, teamKey, findFreeFixture } from '../server/freeFootballFeeds.ts';
 import { loadIndependentOdds, mapVerifiedOdds, oddsSportForFixture } from '../server/oddsProvider.ts';
 import { getSportsKey } from '../server/sportsApi.ts';
 import { resultQueueCursor } from '../server/resultsQueue.ts';
 import { resolveFootballData } from '../server/footballData.ts';
+import { resolveFixtureForResult } from '../server/worldCupAutomation.ts';
 import { clearSportsDataCache, MAX_SPORTS_CACHE_ENTRIES, resolveSportsDataWithProviders } from '../src/services/sportsData/sportsDataProvider.ts';
 
 const fixture = mapOpenLigaMatch({ matchID: 12, matchDateTimeUTC: '2099-11-10T19:00:00Z', leagueName: '1. Bundesliga', leagueShortcut: 'bl1',
@@ -117,5 +118,42 @@ test('an empty successful fixture response falls through to another real match s
     globalThis.fetch = original;
     if (enabled === undefined) delete process.env.API_FOOTBALL_ENABLED; else process.env.API_FOOTBALL_ENABLED = enabled;
     if (key === undefined) delete process.env.FOOTBALL_DATA_API_KEY; else process.env.FOOTBALL_DATA_API_KEY = key;
+  }
+});
+
+test('result lookup prefers a verified score to a stale fixture copy and falls back by date for non-native IDs', async () => {
+  const original = globalThis.fetch;
+  const keys = ['API_FOOTBALL_ENABLED', 'PRODUCT_API_FOOTBALL_ENABLED', 'API_FOOTBALL_KEY', 'FOOTBALL_DATA_API_KEY', 'SPORTS_API_INTERVAL_MS'];
+  const settings = keys.map(key => [key, process.env[key]] as const);
+  Object.assign(process.env, { API_FOOTBALL_ENABLED: 'false', PRODUCT_API_FOOTBALL_ENABLED: 'true',
+    API_FOOTBALL_KEY: 'unit-result-backup', FOOTBALL_DATA_API_KEY: 'unit-stale-result', SPORTS_API_INTERVAL_MS: '0' });
+  const date = '2096-11-14', kickoffAt = `${date}T19:00:00Z`;
+  const lookup = { id: 'product-leg', source: 'the-odds-api', fixtureId: 'odds-only-id', date,
+    homeTeam: 'Atalanta BC', awayTeam: 'Lecce', kickoffAt };
+  const apiQueries: string[] = [];
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.hostname === 'api.football-data.org') return Response.json({ matches: [{ id: 1, utcDate: kickoffAt, status: 'TIMED',
+      competition: { id: 1, name: 'Serie A' }, homeTeam: { name: 'Atalanta BC' }, awayTeam: { name: 'Lecce' } }] });
+    if (url.hostname === 'v3.football.api-sports.io') {
+      apiQueries.push(url.search);
+      return Response.json({ response: [{ fixture: { date: kickoffAt, status: { short: 'FT' } },
+        teams: { home: { name: 'Atalanta' }, away: { name: 'Lecce' } }, goals: { home: 1, away: 0 } }] });
+    }
+    if (url.hostname.includes('thesportsdb')) return Response.json({ events: [{ idEvent: 2,
+      strTimestamp: kickoffAt, strLeague: 'Serie A', strHomeTeam: 'Atalanta BC', strAwayTeam: 'Lecce',
+      strStatus: 'Match Finished', intHomeScore: 1, intAwayScore: 0 }] });
+    return Response.json([]);
+  };
+  try {
+    assert.equal((await findFreeFixture(lookup))?.sourceProvider, 'TheSportsDB');
+    assert.equal((await resolveFixtureForResult(lookup, false, true))?.provider, 'api-football');
+    assert.equal(apiQueries.length, 1);
+    assert.match(apiQueries[0], /date=2096-11-14/);
+    assert.doesNotMatch(apiQueries[0], /odds-only-id/);
+    assert.equal(await resolveFixtureForResult({ ...lookup, kickoffAt: `${date}T21:00:00Z` }, false, true), null);
+  } finally {
+    globalThis.fetch = original;
+    for (const [key, value] of settings) if (value === undefined) delete process.env[key]; else process.env[key] = value;
   }
 });

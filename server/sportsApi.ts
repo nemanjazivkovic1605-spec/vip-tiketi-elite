@@ -15,8 +15,10 @@ const pending = new Map<string, Promise<unknown>>();
 let nextRequestAt = 0;
 let requestQueue = Promise.resolve();
 
-export const getSportsKey = (sport: 'football' | 'basketball' = 'football') => {
-  if (process.env[sport === 'football' ? 'API_FOOTBALL_ENABLED' : 'API_BASKETBALL_ENABLED'] === 'false') return '';
+export const getSportsKey = (sport: 'football' | 'basketball' = 'football', productBackup = false) => {
+  // A disabled general feed can be enabled separately for the bounded product runner.
+  const productEnabled = sport === 'football' && productBackup && process.env.PRODUCT_API_FOOTBALL_ENABLED === 'true';
+  if (!productEnabled && process.env[sport === 'football' ? 'API_FOOTBALL_ENABLED' : 'API_BASKETBALL_ENABLED'] === 'false') return '';
   const key = sport === 'basketball'
     ? process.env.API_BASKETBALL_KEY || process.env.VITE_BASKETBALL_API_KEY || process.env.API_FOOTBALL_KEY
     : process.env.API_FOOTBALL_KEY || process.env.VITE_FOOTBALL_API_KEY;
@@ -56,10 +58,10 @@ const waitForQuota = async () => {
 export async function requestSports<T>(
   path: string,
   params: Record<string, string>,
-  options: { sport?: 'football' | 'basketball'; ttlMs?: number } = {},
+  options: { sport?: 'football' | 'basketball'; ttlMs?: number; productBackup?: boolean } = {},
 ): Promise<SportsEnvelope<T>> {
   const sport = options.sport || 'football';
-  const key = getSportsKey(sport);
+  const key = getSportsKey(sport, options.productBackup);
   if (!key) throw new SportsApiError(`${sport === 'basketball' ? 'API_BASKETBALL_KEY ili ' : ''}API_FOOTBALL_KEY nije podešen na serveru.`, 503);
   const url = new URL(path, sport === 'basketball'
     ? 'https://v1.basketball.api-sports.io' : 'https://v3.football.api-sports.io');

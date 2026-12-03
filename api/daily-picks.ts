@@ -50,7 +50,11 @@ export default async function handler(request: IncomingMessage, response: Server
     const db = initAdminDb();
     const dryRun = url.searchParams.get('dryRun') === 'true';
     const products = await runProductPublication(db, requestedDate || today, dryRun, new Date(), Math.min(deadline, Date.now() + 120000))
-      .catch(() => ({ date: requestedDate || today, saved: 0, failed: 1, error: 'Elite/Safe objava trenutno nije dostupna. Provera singlova se nastavlja.' }));
+      .catch(() => {
+        console.error('Product publication failed.');
+        return { date: requestedDate || today, saved: 0, failed: 1, error: 'Elite/Safe objava trenutno nije dostupna. Provera singlova se nastavlja.' };
+      });
+    if ('warnings' in products && products.warnings?.length) console.warn('Product publication warnings:', products.warnings.join(' '));
     if (url.searchParams.get('mode') === 'products') return sendJson(response, (products as any).failed ? 502 : 200, products);
     const siteSettings = await db.collection('settings').doc('site').get();
     const dailyFreeLimit = siteSettings.data()?.dailyFreeLimit;

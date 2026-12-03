@@ -6,7 +6,7 @@ import { mapSafePickForPublic, mapTicketForPublic } from '../src/services/ticket
 import { preparePublicStatsUpdate } from '../src/utils/publicStats.js';
 import { evaluateFullTimePrediction } from '../src/utils/predictionResults.js';
 import { fullTimeFixtureScore } from './resultScores.js';
-import { teamKey } from './freeFootballFeeds.js';
+import { matchesResultFixture } from './freeFootballFeeds.js';
 import { resultQueueCursor } from './resultsQueue.js';
 import { localDate } from './sportsApi.js';
 import { AUTOMATED_PRODUCTS, PRODUCT_AUTOMATION, buildProductTicket, loadProductPicks, productMatchKickoff,
@@ -92,7 +92,7 @@ export async function runProductPublication(db: Firestore, date: string, dryRun 
 }
 
 export type ProductResultResolver = (lookup: {
-  id: string; source?: string; fixtureId?: string; date: string; homeTeam: string; awayTeam: string;
+  id: string; source?: string; fixtureId?: string; date: string; homeTeam: string; awayTeam: string; kickoffAt: string;
 }) => Promise<{ fixture: any; provider: string } | null>;
 export type ProductEvidence = { matchId: string; fixture?: any; provider?: string };
 
@@ -113,9 +113,11 @@ export async function applyProductResults(db: Firestore, expected: Tip, evidence
       const row = evidence.find(item => item.matchId === match.id);
       if (!row) return { ...match, status: finished(match.status) ? TicketStatus.PENDING : match.status || TicketStatus.PENDING };
       const fixture = row.fixture;
-      const same = fixture && teamKey(fixture.teams?.home?.name) === teamKey(match.homeTeam)
-        && teamKey(fixture.teams?.away?.name) === teamKey(match.awayTeam)
-        && Math.abs(Date.parse(fixture.fixture?.date || '') - productMatchKickoff(match, current.date)) <= 10 * 60000;
+      const kickoff = productMatchKickoff(match, current.date);
+      const same = fixture && Number.isFinite(kickoff) && matchesResultFixture({
+        date: match.eventDate || current.date, kickoffAt: new Date(kickoff).toISOString(),
+        homeTeam: match.homeTeam, awayTeam: match.awayTeam,
+      }, fixture);
       if (!same) { review = true; unresolved++; return { ...match, status: TicketStatus.PENDING }; }
       if (row.provider) providers.add(row.provider);
       const fixtureStatus = String(fixture.fixture.status?.short || '');
@@ -135,7 +137,7 @@ export async function applyProductResults(db: Firestore, expected: Tip, evidence
     const updated = plain({ ...current, matches, status: settlement.status, resultReviewRequired: review, resultCheckAttempts: attempts,
       totalOdds: current.totalOddsOverride ? current.totalOdds : settlement.totalOdds,
       totalOddsOverride: current.totalOddsOverride || settled && matches.some(match => match.status === TicketStatus.REFUND) && settlement.status === TicketStatus.WON,
-      updatedAt: now.toISOString(), nextResultCheckAt: settled ? null : new Date(now.getTime() + (unresolved ? Math.min(24, 2 ** Math.min(attempts, 4)) * 3600000 : 30 * 60000)).toISOString(),
+      updatedAt: now.toISOString(), nextResultCheckAt: settled ? null : new Date(now.getTime() + (attempts > 3 ? 2 : 0.5) * 3600000).toISOString(),
     } as Tip);
     const publicTicket = plain(mapTicketForPublic(updated));
     const applyStats = await preparePublicStatsUpdate(transaction, path => reference(db, path), updated.id, settled ? publicTicket : null);
@@ -178,10 +180,11 @@ export async function runProductResults(db: Firestore, resolve: ProductResultRes
     const tip = { ...doc.data(), id: doc.id } as Tip, evidence: ProductEvidence[] = [];
     for (const match of tip.matches) {
       if (Date.now() >= deadline) break;
-      if (resolvedLeg(match, tip.date) || productMatchKickoff(match, tip.date) + 120 * 60000 > now.getTime()) continue;
+      const kickoff = productMatchKickoff(match, tip.date);
+      if (resolvedLeg(match, tip.date) || !Number.isFinite(kickoff) || kickoff + 120 * 60000 > now.getTime()) continue;
       try {
         const found = await resolve({ id: match.id!, source: match.sourceProvider, fixtureId: match.providerFixtureId || match.externalMatchId,
-          date: match.eventDate || tip.date, homeTeam: match.homeTeam, awayTeam: match.awayTeam });
+          date: match.eventDate || tip.date, homeTeam: match.homeTeam, awayTeam: match.awayTeam, kickoffAt: new Date(kickoff).toISOString() });
         evidence.push({ matchId: match.id!, ...(found ? found : {}) });
       } catch { evidence.push({ matchId: match.id! }); }
     }

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { localDate, validDate } from './sportsApi.js';
 import type { Fixture, Prediction } from './dailyPickSelection.js';
-import { footballDataRegularScore } from './resultScores.js';
+import { footballDataRegularScore, hasSettlingResult } from './resultScores.js';
 
 export type FreeFixture = Fixture & {
   sourceProvider: 'football-data.org' | 'TheSportsDB' | 'OpenLigaDB';
@@ -18,6 +18,19 @@ const unavailableUntil = new Map<string, number>();
 const numericId = (source: string, id: string) => parseInt(createHash('sha256').update(`${source}:${id}`).digest('hex').slice(0, 12), 16);
 export const teamKey = (value = '') => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
   .replace(/\b(fc|cf|afc|sc)\b/g, '').replace(/[^a-z0-9]/g, '');
+const resultTeamKey = (value = '') => teamKey(value.replace(/\s+(?:b\.?c\.?|a\.?c\.?|s\.?s\.?c\.?)$/i, ''));
+
+export type ResultFixtureLookup = { date: string; homeTeam: string; awayTeam: string; kickoffAt?: string };
+export const matchesResultFixture = (lookup: ResultFixtureLookup, item: {
+  fixture?: { date?: string }; teams?: { home?: { name?: string }; away?: { name?: string } };
+}) => {
+  const actual = Date.parse(item.fixture?.date || '');
+  const expected = Date.parse(lookup.kickoffAt || '');
+  const home = resultTeamKey(lookup.homeTeam), away = resultTeamKey(lookup.awayTeam);
+  return Boolean(home && away && home === resultTeamKey(item.teams?.home?.name) && away === resultTeamKey(item.teams?.away?.name)
+    && Number.isFinite(actual) && localDate(new Date(actual)) === lookup.date
+    && (!lookup.kickoffAt || Number.isFinite(expected) && Math.abs(actual - expected) <= 600000));
+};
 const score = (value: any) => value !== null && value !== undefined && value !== '' && Number.isInteger(Number(value)) && Number(value) >= 0 ? Number(value) : null;
 
 export function cachedSportsJson(url: URL, headers: Record<string, string> = {}, ttl = 5 * 60000): Promise<any> {
@@ -101,7 +114,7 @@ export async function openLigaSeason(date: string): Promise<FreeFixture[]> {
   return rows.flatMap((row) => row.status === 'fulfilled' ? row.value : []);
 }
 
-export async function freeFixturesForDate(date: string): Promise<FreeFixture[]> {
+export async function freeFixturesForDate(date: string, resultLookup = false, allowSportsDb = true): Promise<FreeFixture[]> {
   if (!validDate(date)) throw new Error('Neispravan datum.');
   const requests: Array<Promise<FreeFixture[]>> = [];
   const key = process.env.FOOTBALL_DATA_API_KEY?.trim();
@@ -109,36 +122,44 @@ export async function freeFixturesForDate(date: string): Promise<FreeFixture[]> 
     .then((data) => (data.matches || []).map(mapFootballDataMatch).filter(Boolean)));
   const sportsKey = process.env.THESPORTSDB_API_KEY?.trim() || '123';
   requests.push(openLigaSeason(date));
-  requests.push(cachedSportsJson(new URL(`https://www.thesportsdb.com/api/v1/json/${encodeURIComponent(sportsKey)}/eventsday.php?d=${date}&s=Soccer`))
+  if (allowSportsDb) requests.push(cachedSportsJson(new URL(`https://www.thesportsdb.com/api/v1/json/${encodeURIComponent(sportsKey)}/eventsday.php?d=${date}&s=Soccer`))
     .then((data) => (data.events || []).map(mapSportsDbEvent).filter(Boolean)));
   const responses = await Promise.allSettled(requests);
   const unique = new Map<string, FreeFixture>();
   for (const response of responses) if (response.status === 'fulfilled') for (const item of response.value) {
     if (localDate(new Date(item.fixture.date)) !== date) continue;
-    const key = `${teamKey(item.teams.home.name)}:${teamKey(item.teams.away.name)}:${item.fixture.date.slice(0, 16)}`;
-    if (!unique.has(key)) unique.set(key, item);
+    const key = `${teamKey(item.teams.home.name)}:${teamKey(item.teams.away.name)}:${Date.parse(item.fixture.date)}`;
+    const previous = unique.get(key);
+    if (!previous || resultLookup && !hasSettlingResult(previous) && hasSettlingResult(item)) unique.set(key, item);
   }
   if (!unique.size && responses.every((response) => response.status === 'rejected')) throw new Error('Besplatni izvori meceva trenutno nisu dostupni.');
   return [...unique.values()];
 }
 
-export async function findFreeFixture(lookup: { date: string; homeTeam: string; awayTeam: string }): Promise<FreeFixture | null> {
+export async function findFreeFixture(lookup: ResultFixtureLookup, allowSportsDb = true): Promise<FreeFixture | null> {
   if (!validDate(lookup.date) || !lookup.homeTeam || !lookup.awayTeam) return null;
-  const same = (item: FreeFixture) => teamKey(item.teams.home.name) === teamKey(lookup.homeTeam)
-    && teamKey(item.teams.away.name) === teamKey(lookup.awayTeam) && localDate(new Date(item.fixture.date)) === lookup.date;
+  const same = (item: FreeFixture) => matchesResultFixture(lookup, item);
+  const unique = (items: FreeFixture[]) => {
+    if (!items.length) return null;
+    const first = Date.parse(items[0].fixture.date);
+    if (items.some(item => Math.abs(Date.parse(item.fixture.date) - first) > 600000)) return null;
+    return items.find(hasSettlingResult) || items.find(item => item.fixture.status.short === 'PST') || items[0];
+  };
+  let partial: FreeFixture | null = null;
   try {
-    const matches = (await freeFixturesForDate(lookup.date)).filter(same);
-    if (matches.length === 1) return matches[0];
+    partial = unique((await freeFixturesForDate(lookup.date, true, allowSportsDb)).filter(same));
+    if (partial && hasSettlingResult(partial)) return partial;
   } catch { /* A targeted event search can still work when another endpoint fails. */ }
+  if (!allowSportsDb) return partial;
   const key = process.env.THESPORTSDB_API_KEY?.trim() || '123';
   const url = new URL(`https://www.thesportsdb.com/api/v1/json/${encodeURIComponent(key)}/searchevents.php`);
   url.searchParams.set('e', `${lookup.homeTeam}_vs_${lookup.awayTeam}`);
   url.searchParams.set('d', lookup.date);
   try {
     const data = await cachedSportsJson(url);
-    const matches = (data.event || data.events || []).map(mapSportsDbEvent).filter(Boolean).filter(same);
-    return matches.length === 1 ? matches[0] : null;
-  } catch { return null; }
+    const match = unique((data.event || data.events || []).map(mapSportsDbEvent).filter(Boolean).filter(same));
+    return match && hasSettlingResult(match) ? match : partial || match;
+  } catch { return partial; }
 }
 
 export async function historicalModel(fixture: FreeFixture): Promise<Prediction | null> {

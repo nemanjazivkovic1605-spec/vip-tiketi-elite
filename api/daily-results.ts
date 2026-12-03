@@ -12,9 +12,15 @@ export default async function handler(request: IncomingMessage, response: Server
   if (!isCronRequest(request) && !(request.method === 'POST' && (await isResultsRunnerRequest(request) || await isAdminRequest(request)))) return sendJson(response, 403, { error: 'Potrebna je cron ili administratorska autorizacija.' });
   try {
     const deadline = Date.now() + 220000;
+    const productsOnly = new URL(request.url || '/', 'https://eliteviptips.com').searchParams.get('mode') === 'products';
     const errors: string[] = [];
-    const products = await runProductResults(initAdminDb(), lookup => resolveFixtureForResult(lookup as any), new Date(), Date.now() + 90000)
-      .catch(() => { errors.push('Provera Elite/Safe rezultata nije uspela.'); return { checked: 0, updated: 0 }; });
+    const products = await runProductResults(initAdminDb(), lookup => resolveFixtureForResult(lookup, true, true), new Date(), Date.now() + 90000)
+      .catch(() => {
+        errors.push('Provera Elite/Safe rezultata nije uspela.');
+        console.error('Product result refresh failed.');
+        return { checked: 0, updated: 0 };
+      });
+    if (productsOnly) return sendJson(response, errors.length ? 502 : 200, { ...products, ...(errors.length ? { errors } : {}) });
     const daily = await updateWorldCupResults(true, deadline)
       .catch(() => { errors.push('Provera dnevnih rezultata nije uspela.'); return { checked: 0, updated: 0 }; });
     sendJson(response, errors.length ? 502 : 200, { ...daily, checked: daily.checked + products.checked, updated: daily.updated + products.updated, products,

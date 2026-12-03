@@ -7,7 +7,7 @@ import { calculateTicketUnitsProfit } from '../src/utils/tickets.ts';
 import { preserveProductAdminEdits } from '../src/utils/productTicketAdminEdits.ts';
 import { getTicketProductType } from '../src/utils/ticketProduct.ts';
 import { mapActiveTicketForAccess, mapSafePickForPublic, mapTicketForPublic } from '../src/services/tickets/ticketMappers.ts';
-import { buildProductTicket, productMatchKickoff, productSettlement, safeProductMarketPicks, selectProductPicks, type ProductPick } from '../server/productTickets.ts';
+import { buildProductTicket, loadProductPicks, productMatchKickoff, productSettlement, safeProductMarketPicks, selectProductPicks, type ProductPick } from '../server/productTickets.ts';
 import { applyProductResults, publishProductTickets, runProductPublication, runProductResults, type ProductEvidence } from '../server/productAutomation.ts';
 import { MemoryFirestore } from './helpers/memoryFirestore.ts';
 
@@ -154,6 +154,49 @@ test('Safe Pick checks alternate real markets before skipping a double whose low
   assert.ok(safe.totalOdds >= 1.5 && safe.totalOdds <= 3);
   assert.ok(safe.matches.every(match => [1.2, 1.4].includes(match.odds)));
   assert.equal(buildProductTicket('safe_pick', date, [low[0], alternatives[0]], now), null);
+});
+
+test('Safe Pick fills a partial primary pool from API-Football with a valid backup quote', async () => {
+  const original = globalThis.fetch;
+  const keys = ['ODDS_API_KEY', 'API_FOOTBALL_ENABLED', 'PRODUCT_API_FOOTBALL_ENABLED', 'API_FOOTBALL_KEY', 'SPORTS_API_INTERVAL_MS'];
+  const settings = keys.map(key => [key, process.env[key]] as const);
+  Object.assign(process.env, { ODDS_API_KEY: 'unit-product-odds', API_FOOTBALL_ENABLED: 'false',
+    PRODUCT_API_FOOTBALL_ENABLED: 'true', API_FOOTBALL_KEY: 'unit-product-backup', SPORTS_API_INTERVAL_MS: '0' });
+  const sport = { key: 'soccer_epl', title: 'EPL', active: true, has_outrights: false };
+  const match = { id: 'primary', sport_key: sport.key, home_team: 'Primary Home', away_team: 'Primary Away',
+    commence_time: `${date}T18:00:00Z`, bookmakers: [{ title: 'Primary book', last_update: now.toISOString(),
+      markets: [{ key: 'h2h', outcomes: [{ name: 'Primary Home', price: 1.4 }] }] }] };
+  const backup = (id: number) => ({
+    fixture: { id, date: `${date}T19:00:00Z`, status: { short: 'NS' } }, league: { id: 6, name: 'League 1' },
+    teams: { home: { id, name: `Backup Home ${id}` }, away: { id: id + 10, name: `Backup Away ${id}` } },
+  });
+  const quote = (id: number, ageHours: number) => ({ fixture: { id }, update: new Date(now.getTime() - ageHours * 3600000).toISOString(),
+    bookmakers: [{ id: 1, name: 'Backup book', bets: [{ name: 'Double Chance', values: [{ value: 'Home/Draw', odd: '1.45' }] }] }] });
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.hostname === 'api.the-odds-api.com') return Response.json(url.pathname === '/v4/sports/' ? [sport] : [match]);
+    if (url.hostname === 'v3.football.api-sports.io') return Response.json({
+      response: url.pathname === '/fixtures' ? [backup(51), backup(52)] : [quote(51, 2), quote(52, 4)],
+    });
+    return Response.json(url.hostname.includes('thesportsdb') ? { events: [] } : []);
+  };
+  try {
+    const { picks } = await loadProductPicks(date, now);
+    const ticket = buildProductTicket('safe_pick', date, picks, now);
+    assert.deepEqual(ticket?.matches.map(item => item.prediction), ['1', '1X']);
+    assert.equal(ticket?.matches.at(-1)?.sourceProvider, 'api-football');
+    assert.ok(!picks.some(item => item.fixtureId === 52), 'quotes older than the backup refresh interval are rejected');
+  } finally {
+    globalThis.fetch = original;
+    for (const [key, value] of settings) if (value === undefined) delete process.env[key]; else process.env[key] = value;
+  }
+});
+
+test('Safe Pick treats close kickoff times and equivalent club suffixes as one match across sources', () => {
+  const [pick] = pool(1);
+  const duplicate = { ...pick, fixtureId: 123, homeTeam: `${pick.homeTeam} BC`, time: '19:05', kickoffTime: '19:05',
+    kickoffAt: `${date}T18:05:00Z`, prediction: '1X' };
+  assert.equal(buildProductTicket('safe_pick', date, [pick, duplicate], now), null);
 });
 
 test('Belgrade event times respect winter/summer offsets and admin date/time edits', () => {

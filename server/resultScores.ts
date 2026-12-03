@@ -15,3 +15,10 @@ export const footballDataRegularScore = (score?: { duration?: string; regularTim
   const regular = complete(score?.regularTime) ? score!.regularTime : score?.duration === 'REGULAR' ? score.fullTime : undefined;
   return { home: complete(regular) ? regular!.home! : null, away: complete(regular) ? regular!.away! : null };
 };
+
+export const hasSettlingResult = (fixture: Parameters<typeof fullTimeFixtureScore>[0]) => {
+  const status = fixture.fixture?.status?.short || '';
+  if (['CANC', 'VOID'].includes(status)) return true;
+  const result = fullTimeFixtureScore(fixture);
+  return ['FT', 'AET', 'PEN'].includes(status) && result.homeScore !== null && result.awayScore !== null;
+};

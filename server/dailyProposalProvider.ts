@@ -26,10 +26,10 @@ export function mapOddsFixture(event: any, sport: { key: string; title: string }
 }
 
 type Offer = { prediction: string; odds: number; category: string; bookmaker: string; updatedAt?: string };
-export function proposalOffers(fixture: Fixture, odds: Odds[], now = new Date()): Offer[] {
+export function proposalOffers(fixture: Fixture, odds: Odds[], now = new Date(), maxOddsAge?: number): Offer[] {
   const offers: Offer[] = [];
   for (const row of odds.filter((item) => item.fixture.id === fixture.fixture.id)) {
-    if (!isFreshOddsTimestamp(row.update, now)) continue;
+    if (!isFreshOddsTimestamp(row.update, now, maxOddsAge)) continue;
     for (const bookmaker of row.bookmakers) for (const bet of bookmaker.bets) for (const value of bet.values) {
       const price = Number(value.odd);
       if (!Number.isFinite(price) || price <= 1) continue;
@@ -43,6 +43,9 @@ export function proposalOffers(fixture: Fixture, odds: Odds[], now = new Date())
         category = outcome.startsWith('over') ? 'goals' : 'under';
       } else if (['both teams score', 'both teams to score', 'btts'].includes(market) && ['yes', 'no'].includes(outcome)) {
         prediction = outcome === 'yes' ? 'GG' : 'NG'; category = 'btts';
+      } else if (market === 'double chance') {
+        prediction = ({ 'home/draw': '1X', 'draw/away': 'X2', 'home/away': '12', '1x': '1X', 'x2': 'X2', '12': '12' } as Record<string, string>)[outcome] || '';
+        category = 'result';
       }
       if (prediction) offers.push({ prediction, category, odds: price, bookmaker: bookmaker.name, updatedAt: row.update });
     }

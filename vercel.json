@@ -77,6 +77,26 @@
       "schedule": "0 8 * * *"
     },
     {
+      "path": "/api/daily-picks?mode=products",
+      "schedule": "10 12 * * *"
+    },
+    {
+      "path": "/api/daily-results?mode=products&slot=morning",
+      "schedule": "10 7 * * *"
+    },
+    {
+      "path": "/api/daily-results?mode=products&slot=afternoon",
+      "schedule": "10 15 * * *"
+    },
+    {
+      "path": "/api/daily-results?mode=products&slot=early-evening",
+      "schedule": "10 18 * * *"
+    },
+    {
+      "path": "/api/daily-results?mode=products&slot=late-evening",
+      "schedule": "10 21 * * *"
+    },
+    {
       "path": "/api/daily-results",
       "schedule": "30 23 * * *"
     }

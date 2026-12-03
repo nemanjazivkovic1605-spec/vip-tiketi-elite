@@ -4,10 +4,10 @@ import { getFirestore, FieldValue, FieldPath, type Firestore } from 'firebase-ad
 import firebaseConfig from '../firebase-applet-config.json' with { type: 'json' };
 import { mapTicketForPublic } from '../src/services/tickets/ticketMappers.js';
 import { applyDailyResult } from './dailyPublication.js';
-import { getSportsKey, requestSports } from './sportsApi.js';
-import { findFreeFixture } from './freeFootballFeeds.js';
+import { getSportsKey, requestSports, validDate } from './sportsApi.js';
+import { findFreeFixture, matchesResultFixture } from './freeFootballFeeds.js';
 import { evaluateFullTimePrediction } from '../src/utils/predictionResults.js';
-import { footballDataRegularScore, fullTimeFixtureScore } from './resultScores.js';
+import { footballDataRegularScore, fullTimeFixtureScore, hasSettlingResult } from './resultScores.js';
 import { preparePublicStatsUpdate } from '../src/utils/publicStats.js';
 import { resultQueueCursor } from './resultsQueue.js';
 
@@ -348,22 +348,46 @@ const fetchSportsDbFixture = async (analysis: StoredDailyAnalysis): Promise<ApiF
   };
 };
 
-export const resolveFixtureForResult = async (analysis: StoredDailyAnalysis, allowSportsDb = true): Promise<ResolvedFixture | null> => {
+export const resolveFixtureForResult = async (analysis: StoredDailyAnalysis, allowSportsDb = true, productBackup = false): Promise<ResolvedFixture | null> => {
   const fixtureId = String(analysis.fixtureId || '');
-  if (fixtureId && getSportsKey() && (!analysis.source || analysis.source === 'api-football')) {
+  const lookup = { date: String(analysis.date || ''), homeTeam: String(analysis.homeTeam || ''),
+    awayTeam: String(analysis.awayTeam || ''), kickoffAt: analysis.kickoffAt };
+  const apiFootballEnabled = Boolean(getSportsKey('football', productBackup));
+  const options = { ttlMs: 2 * 60_000, productBackup };
+  const partial: ResolvedFixture[] = [];
+  if (/^\d+$/.test(fixtureId) && apiFootballEnabled && (!analysis.source || analysis.source === 'api-football')) {
     try {
-      const fixtures = (await requestSports<ApiFixture>('/fixtures', { id: fixtureId }, { ttlMs: 2 * 60_000 })).response;
-      if (fixtures[0] && teamsMatch(analysis.homeTeam, analysis.awayTeam, fixtures[0].teams?.home?.name, fixtures[0].teams?.away?.name)) return { fixture: fixtures[0], provider: 'api-football' };
+      const fixtures = (await requestSports<ApiFixture>('/fixtures', { id: fixtureId }, options)).response;
+      const fixture = fixtures.find(candidate => matchesResultFixture(lookup, candidate));
+      if (fixture) {
+        if (hasSettlingResult(fixture)) return { fixture, provider: 'api-football' };
+        partial.push({ fixture, provider: 'api-football' });
+      }
     } catch {
       // Continue through the configured result providers.
     }
   }
 
   try {
-    const fixture = await findFreeFixture({ date: String(analysis.date || ''), homeTeam: String(analysis.homeTeam || ''), awayTeam: String(analysis.awayTeam || '') });
-    if (fixture && (allowSportsDb || fixture.sourceProvider !== 'TheSportsDB')) return { fixture, provider: fixture.sourceProvider };
+    const fixture = await findFreeFixture(lookup, allowSportsDb);
+    if (fixture) {
+      if (hasSettlingResult(fixture)) return { fixture, provider: fixture.sourceProvider };
+      partial.push({ fixture, provider: fixture.sourceProvider });
+    }
   } catch { /* Keep unresolved when none of the independent sources can verify the match. */ }
-  return null;
+
+  if (apiFootballEnabled && validDate(lookup.date)) {
+    try {
+      const fixtures = (await requestSports<ApiFixture>('/fixtures', { date: lookup.date, timezone: TIMEZONE }, options)).response;
+      const matches = fixtures.filter(candidate => matchesResultFixture(lookup, candidate));
+      if (matches.length === 1) {
+        if (hasSettlingResult(matches[0])) return { fixture: matches[0], provider: 'api-football' };
+        partial.push({ fixture: matches[0], provider: 'api-football' });
+      }
+    } catch { /* The runner retries when no provider has a usable result. */ }
+  }
+  return partial.find(({ fixture }) => ['PST', 'POSTPONED'].includes(fixture.fixture?.status?.short || ''))
+    || partial[0] || null;
 };
 
 const isWorldCupFixture = (fixture: ApiFixture) =>
