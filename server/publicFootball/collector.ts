@@ -6,6 +6,7 @@ import type { PublicMatch, PublicSnapshot } from '../../src/types/publicFootball
 import { buildLocalOpenFootballFallback } from './localOpenFootballFallback.js';
 import { mapPublicFootballMatch, PUBLIC_FIELDS, publicSource, type PublicInput } from './policy.js';
 import { publicSnapshotVersion, snapshotFromMatches } from './store.js';
+import { collectorFixtureIdentity } from './collectorSourceGates.js';
 
 const MAX_DATASETS = 24;
 const MAX_MATCHES = 5_000;
@@ -14,7 +15,6 @@ export const COLLECTOR_LOOKAHEAD_DAYS = 14;
 export const COLLECTOR_MAX_RESULT_AGE_DAYS = 10;
 export const COLLECTOR_MIN_RECENT_RESULTS = 3;
 
-import { collectorFixtureIdentity } from './collectorSourceGates.js';
 export { shouldWritePublicCollector } from './collectorSourceGates.js';
 
 export type CollectorDataset = { name: string; state: 'available' | 'unavailable' | 'error'; records: MatchObservation[]; reason?: string };
