@@ -180,14 +180,28 @@ export default function Home() {
             transition={{ delay: 0.08 }}
             className="absolute inset-0"
           >
+            <link rel="preload" as="image" href="/elite-football-hero-mobile.webp" media="(max-width: 440px)" type="image/webp" />
+            <link rel="preload" as="image" href="/elite-football-hero.webp" media="not all and (max-width: 440px)" type="image/webp" />
             <div className="absolute inset-0 z-0 bg-[radial-gradient(circle_at_76%_52%,rgba(245,124,0,0.48),transparent_38%)] blur-[30px] md:blur-[44px]" />
             {!heroImageFailed ? (
-              <img
-                src="/elite-football-hero.png"
-                alt="Fudbalska lopta sa narandžastim svetlosnim efektom na stadionu"
-                className="absolute inset-0 z-[1] h-full w-full object-cover object-[67%_center] opacity-[0.85] md:opacity-100 lg:object-center"
-                onError={() => setHeroImageFailed(true)}
-              />
+              <picture className="absolute inset-0 z-[1] block">
+                <source
+                  media="(max-width: 440px)"
+                  type="image/webp"
+                  srcSet="/elite-football-hero-mobile.webp"
+                />
+                <source
+                  media="not all and (max-width: 440px)"
+                  type="image/webp"
+                  srcSet="/elite-football-hero.webp"
+                />
+                <img
+                  src="/elite-football-hero.png"
+                  alt="Fudbalska lopta sa narandžastim svetlosnim efektom na stadionu"
+                  className="h-full w-full object-cover object-[67%_center] opacity-[0.85] md:opacity-100 lg:object-center"
+                  onError={() => setHeroImageFailed(true)}
+                />
+              </picture>
             ) : (
               <div className="absolute inset-y-0 right-0 flex w-[72%] items-center justify-center">
                 <div className="absolute h-64 w-64 rounded-full bg-gold-500/30 blur-[76px] md:h-96 md:w-96" />
