@@ -2,6 +2,7 @@ import { loadOpenPublicDatasets } from '../server/publicFootball/sync.js';
 import { COLLECTOR_BACKFILL_DAYS, COLLECTOR_LOOKAHEAD_DAYS, filterStaleCollectorDatasets, shouldWritePublicCollector, validateCollectorFreshness } from '../server/publicFootball/collector.js';
 import { addDays, localDate } from '../server/sportsApi.js';
 import { collectorSourcePolicy } from '../server/footballAnalytics/sourceRegistry.js';
+import { collectorSourceIncluded, filterCollectorSourceDatasets, openLigaDBCollectorSourceEnabled } from '../server/publicFootball/collectorSourceGates.js';
 
 const baseUrl = process.env.ELITE_COLLECTOR_URL || 'https://eliteviptips.com/api/football-analytics';
 const audience = 'https://eliteviptips.com/api/football-analytics';
@@ -12,8 +13,12 @@ const requestedWriteEnabled = shouldWritePublicCollector(
   process.env.ELITE_COLLECTOR_CONFIRM_WRITE,
   process.env.ELITE_PUBLIC_FOOTBALL_DAILY_SYNC_ENABLED,
 );
-// OpenLigaDB is a new public source; keep collector writes opt-in until its source policy is configured.
-const writeEnabled = requestedWriteEnabled && process.env.ELITE_PUBLIC_FOOTBALL_OPENLIGADB_SYNC_ENABLED === 'true';
+// Global writes stay behind the existing event/daily/manual gates; each source has its own inclusion policy.
+const writeEnabled = requestedWriteEnabled;
+const openLigaDBEnabled = openLigaDBCollectorSourceEnabled(
+  process.env.ELITE_PUBLIC_FOOTBALL_OPENLIGADB_SYNC_ENABLED === 'true',
+  collectorSourcePolicy('openligadb').allowed,
+);
 
 async function getOidcToken() {
   if (!requestUrl || !requestToken) throw new Error('GitHub Actions OIDC kredencijali nisu dostupni.');
@@ -53,12 +58,14 @@ globalThis.fetch = async (input, init) => {
 };
 
 let datasets: Awaited<ReturnType<typeof loadOpenPublicDatasets>>;
-try { datasets = await loadOpenPublicDatasets(now, { includeOpenLigaDB: false, includeOpenLigaDBEngland: collectorSourcePolicy('openligadb').allowed }); }
-finally { globalThis.fetch = originalFetch; }
+try {
+  const loaded = await loadOpenPublicDatasets(now, { includeOpenLigaDB: false, includeOpenLigaDBEngland: openLigaDBEnabled });
+  datasets = filterCollectorSourceDatasets(loaded, openLigaDBEnabled);
+} finally { globalThis.fetch = originalFetch; }
 const windowed = datasets.map(dataset => ({
   ...dataset,
   records: dataset.records.filter(record => {
-    if (!['openfootball', 'openligadb'].includes(record.provider)) return false;
+    if (!collectorSourceIncluded(record.provider, openLigaDBEnabled)) return false;
     const date = record.kickoffAt ? localDate(new Date(record.kickoffAt)) : record.matchDate || '';
     return date >= from && date <= to;
   }),
