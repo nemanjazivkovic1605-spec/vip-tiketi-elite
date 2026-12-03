@@ -2,9 +2,9 @@ import type { MatchObservation } from '../../src/types/footballAnalytics.js';
 
 export type CollectorSourceDataset = {
   name: string;
-  state: string;
+  state: 'available' | 'unavailable' | 'error';
   records: MatchObservation[];
-  [key: string]: unknown;
+  reason?: string;
 };
 
 export function openLigaDBCollectorSourceEnabled(optIn: boolean, sourcePolicyAllowed: boolean) {
