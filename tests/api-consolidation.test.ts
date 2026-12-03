@@ -197,7 +197,13 @@ test('Vercel rewrites keep all five aliases before SPA, preserve SEO and cron pa
   assert.ok(readFileSync(new URL('../public/robots.txt', import.meta.url), 'utf8').includes('Sitemap:'));
   assert.deepEqual(config.crons, [
     { path: '/api/football-analytics?action=sync', schedule: '17 5 * * *' },
-    { path: '/api/daily-picks', schedule: '0 8 * * *' }, { path: '/api/daily-results', schedule: '30 23 * * *' },
+    { path: '/api/daily-picks', schedule: '0 8 * * *' },
+    { path: '/api/daily-picks?mode=products', schedule: '10 12 * * *' },
+    { path: '/api/daily-results?mode=products&slot=morning', schedule: '10 7 * * *' },
+    { path: '/api/daily-results?mode=products&slot=afternoon', schedule: '10 15 * * *' },
+    { path: '/api/daily-results?mode=products&slot=early-evening', schedule: '10 18 * * *' },
+    { path: '/api/daily-results?mode=products&slot=late-evening', schedule: '10 21 * * *' },
+    { path: '/api/daily-results', schedule: '30 23 * * *' },
   ]);
   assert.equal(readdirSync(new URL('../api/', import.meta.url)).filter(name => name.endsWith('.ts')).length, 9);
 });
