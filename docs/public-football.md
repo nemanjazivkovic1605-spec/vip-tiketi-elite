@@ -175,3 +175,7 @@ kompletna i ne ukljucuje izmisljene rezultate za nedostajuce lige.
   vreme objave, odvojeno za automatizaciju. `null` nije dokaz da nije bilo
   objave; znači da u uzorku nema potvrđenog vremena. `truncated: true` označava
   parcijalni uzorak. Bez analiza, identiteta, operativnih ključeva ili VIP sadržaja.
+
+### Match Finder: schedule-only fallback
+
+When the historical snapshot has no upcoming match for the active filters, the HTML Match Finder can show a separate schedule-only list from the app’s existing The Odds API integration. It uses only the documented zero-credit `/events` endpoint for Premier League, Championship, League One and League Two, with a bounded cache and timeout. Only team names, league, and future kickoff in Europe/Belgrade are displayed. The feed is not published in the public JSON API, snapshots, sitemap, downloads or historical statistics. Statistical filters continue to require the existing historical sample, so unavailable form and HT/FT are never treated as zero. Set `PUBLIC_MATCH_FINDER_SCHEDULE_ENABLED=false` to disable the extra presentation. No data-source policy or collector activation is changed. See [provider terms](https://the-odds-api.com/terms-and-conditions.html) and [events usage](https://the-odds-api.com/liveapi/guides/v4/#get-events).
