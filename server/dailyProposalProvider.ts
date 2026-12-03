@@ -5,6 +5,7 @@ import { isUpcomingFixture, type Fixture, type Odds } from './dailyPickSelection
 import { loadIndependentOdds, oddsSportForFixture } from './oddsProvider.js';
 import { localDate, numberSetting } from './sportsApi.js';
 import { isFreshOddsTimestamp } from './oddsPolicy.js';
+import type { PublicationSourceIssue } from './dailyPublicationAttempt.js';
 
 const numericId = (value: string) => parseInt(createHash('sha256').update(value).digest('hex').slice(0, 12), 16);
 const priority = (key: string) => ['soccer_uefa', 'soccer_fifa', 'soccer_epl', 'soccer_spain_la_liga', 'soccer_italy_serie_a',
@@ -102,6 +103,7 @@ export function buildDailyProposals(fixtures: Fixture[], odds: Odds[], now = new
 
 export async function loadDailyMarketData(date: string, now = new Date()) {
   const warnings: string[] = [];
+  const sourceIssues: PublicationSourceIssue[] = [];
   let fixtures: Fixture[] = [];
   const key = process.env.ODDS_API_KEY?.trim();
   let leaguesChecked = 0;
@@ -125,17 +127,29 @@ export async function loadDailyMarketData(date: string, now = new Date()) {
       }));
       leaguesChecked = batches.filter((batch) => batch.status === 'fulfilled').length;
       fixtures = batches.flatMap((batch) => batch.status === 'fulfilled' ? batch.value : []);
-      if (leaguesChecked < sports.length) warnings.push('Deo takmicenja trenutno nije dostupan kod izvora rasporeda.');
-    } catch { warnings.push('Izvor rasporeda i kvota nije dostupan. Proverite ODDS_API_KEY ili limit naloga.'); }
-  } else warnings.push('ODDS_API_KEY nije podesen; dostupni su samo mecevi iz besplatnih izvora, bez izmisljenih kvota.');
+      if (leaguesChecked < sports.length) {
+        sourceIssues.push('fixtures_unavailable');
+        warnings.push('Deo takmicenja trenutno nije dostupan kod izvora rasporeda.');
+      }
+    } catch {
+      sourceIssues.push('fixtures_unavailable');
+      warnings.push('Izvor rasporeda i kvota nije dostupan. Proverite ODDS_API_KEY ili limit naloga.');
+    }
+  } else {
+    sourceIssues.push('odds_not_configured');
+    warnings.push('ODDS_API_KEY nije podesen; dostupni su samo mecevi iz besplatnih izvora, bez izmisljenih kvota.');
+  }
   if (!fixtures.length) {
     try { fixtures.push(...(await freeFixturesForDate(date)).filter((fixture) => isUpcomingFixture(fixture, now))); }
-    catch { warnings.push('Dodatni izvor rasporeda trenutno nije dostupan.'); }
+    catch { sourceIssues.push('fixtures_unavailable'); warnings.push('Dodatni izvor rasporeda trenutno nije dostupan.'); }
   }
   fixtures.sort((a, b) => leagueRank(oddsSportForFixture(a) || '') - leagueRank(oddsSportForFixture(b) || ''));
   const prices = await loadIndependentOdds(fixtures, now);
-  if (prices.warning) warnings.push(prices.warning);
-  return { fixtures, odds: prices.odds, leaguesChecked, warnings };
+  if (prices.warning) {
+    if (key) sourceIssues.push('odds_unavailable');
+    warnings.push(prices.warning);
+  }
+  return { fixtures, odds: prices.odds, leaguesChecked, warnings, sourceIssues };
 }
 
 export async function loadAdminDailyProposals(date: string, now = new Date()) {

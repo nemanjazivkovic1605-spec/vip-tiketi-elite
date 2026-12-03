@@ -142,12 +142,18 @@ export async function publishDailyCandidates(db: Firestore, date: string, candid
       const item = document.data();
       reserved.set(document.id, dailyReservation(document.id, item as DailyAnalysisItem));
     }
-    const selected = selectDailyPublicationCandidates(date, candidates, [...reserved.values()], now, settings.data()?.dailyFreeLimit);
-    if (!selected.length) return { saved: 0, fetched: candidates.length, skippedManualOverride: snapshot.docs.filter((doc) => doc.data().manualOverride).length };
+    const existingPicks = [...reserved.values()];
+    const freeLimit = settings.data()?.dailyFreeLimit;
+    const slots = publicationSlots(existingPicks, freeLimit);
+    const openFree = slots.filter(slot => slot === 'FREE').length;
+    const openVip = slots.length - openFree;
+    const selected = selectDailyPublicationCandidates(date, candidates, existingPicks, now, freeLimit);
+    if (!selected.length) return { saved: 0, savedFree: 0, savedVip: 0, openFree, openVip, fetched: candidates.length, skippedManualOverride: snapshot.docs.filter((doc) => doc.data().manualOverride).length };
     const existing = await transaction.getAll(...selected.flatMap((item) => [
       db.collection('dailyAnalyses').doc(item.id), db.collection('tickets').doc(`daily-${item.id}`),
     ]));
-    let saved = 0;
+    let savedFree = 0;
+    let savedVip = 0;
     const publishedTime = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Belgrade', hour: '2-digit', minute: '2-digit' }).format(now);
     for (let index = 0; index < selected.length; index++) {
       const item = selected[index];
@@ -164,10 +170,11 @@ export async function publishDailyCandidates(db: Firestore, date: string, candid
       transaction.create(db.collection('tickets').doc(ticket.id), ticket);
       transaction.set(db.collection('publicTickets').doc(ticket.id), mapTicketForPublic(ticket));
       reserved.set(item.id, dailyReservation(item.id, item));
-      saved++;
+      if (item.access === 'FREE') savedFree++;
+      else savedVip++;
     }
     // Reservations survive admin deletion: the scheduler does not recreate a removed pick that day.
     transaction.set(manifestRef, { published: [...reserved.values()], updatedAt: FieldValue.serverTimestamp() }, { merge: true });
-    return { saved, fetched: candidates.length, skippedManualOverride: snapshot.docs.filter((doc) => doc.data().manualOverride).length };
+    return { saved: savedFree + savedVip, savedFree, savedVip, openFree, openVip, fetched: candidates.length, skippedManualOverride: snapshot.docs.filter((doc) => doc.data().manualOverride).length };
   });
 }

@@ -8,6 +8,8 @@ import { loadAdminDailyProposals } from '../server/dailyProposalProvider.js';
 import { saveDailyProposals } from '../server/dailyProposalsStore.js';
 import { runProductPublication } from '../server/productAutomation.js';
 import { dailyPublicationStatusHandler } from '../server/dailyPublicationStatus.js';
+import { attemptPublicationDiagnostics, publicationAttempt, publicationAttemptOutcome, publicationIsDryRun, recordPublicationAttempt, type PublicationAttempt } from '../server/dailyPublicationAttempt.js';
+import { isGroundedDailyAnalysis } from '../server/dailyPickSelection.js';
 
 export const maxDuration = 300;
 
@@ -35,11 +37,11 @@ export default async function handler(request: IncomingMessage, response: Server
   const dates = requestedDate ? [requestedDate] : Array.from({ length: numberSetting('DAILY_LOOKAHEAD_DAYS', 3, 1, 3) }, (_, index) => addDays(today, index));
   const results: Array<Record<string, unknown>> = [];
   const deadline = Date.now() + 220_000;
+  const dryRun = publicationIsDryRun(url.searchParams.get('dryRun') === 'true', process.env.VERCEL_ENV);
   try {
     if (url.searchParams.get('mode') === 'proposals') {
       if (!requestedDate) return sendJson(response, 400, { error: 'Izaberite dan za predloge.' });
       const data = await loadAdminDailyProposals(requestedDate);
-      const dryRun = url.searchParams.get('dryRun') === 'true';
       const stored = dryRun ? { saved: 0, existing: 0 } : await saveDailyProposals(initAdminDb(), requestedDate, data.proposals);
       return sendJson(response, 200, { dryRun, ...stored, fetched: data.proposals.length, failed: 0, skippedManualOverride: 0,
         ...(dryRun ? { proposals: data.proposals } : {}),
@@ -48,32 +50,62 @@ export default async function handler(request: IncomingMessage, response: Server
       });
     }
     const db = initAdminDb();
-    const dryRun = url.searchParams.get('dryRun') === 'true';
     const products = await runProductPublication(db, requestedDate || today, dryRun, new Date(), Math.min(deadline, Date.now() + 120000))
       .catch(() => {
         console.error('Product publication failed.');
         return { date: requestedDate || today, saved: 0, failed: 1, error: 'Elite/Safe objava trenutno nije dostupna. Provera singlova se nastavlja.' };
       });
     if ('warnings' in products && products.warnings?.length) console.warn('Product publication warnings:', products.warnings.join(' '));
-    if (url.searchParams.get('mode') === 'products') return sendJson(response, (products as any).failed ? 502 : 200, products);
-    const siteSettings = await db.collection('settings').doc('site').get();
-    const dailyFreeLimit = siteSettings.data()?.dailyFreeLimit;
+    const productFailures = 'failed' in products ? products.failed || 0 : 0;
+    if (url.searchParams.get('mode') === 'products') return sendJson(response, productFailures ? 502 : 200, products);
+    // Share the settings read, but attribute an unavailable settings document to each date.
+    const siteSettings = await db.collection('settings').doc('site').get().catch(() => null);
+    const dailyFreeLimit = siteSettings?.data()?.dailyFreeLimit;
+    const trackAttempt = async (date: string, attempt: PublicationAttempt) => {
+      if (dryRun) return;
+      await Promise.all([
+        attemptPublicationDiagnostics(() => recordPublicationAttempt(db, date, attempt),
+          () => console.warn('Daily publication attempt summary could not be saved.')),
+        attemptPublicationDiagnostics(() => db.collection('automationLogs').add({ action: 'daily-seed', date, ...attempt,
+          createdAt: attempt.at, saved: attempt.savedFree + attempt.savedVip }),
+          () => console.warn('Daily publication audit log could not be saved.')),
+      ]);
+    };
     for (const date of dates) {
       if (Date.now() >= deadline - 5000) {
         results.push({ date, saved: 0, failed: 1, error: 'Dostignut je vremenski budzet. Preostala dnevna mesta ostaju slobodna za sledece pokretanje.' });
+        await trackAttempt(date, publicationAttempt(new Date(), 'budget'));
         continue;
       }
-      const [existing, manifest] = await Promise.all([
-        db.collection('dailyAnalyses').where('date', '==', date).limit(50).get(), db.collection('dailyAutomation').doc(date).get(),
-      ]);
-      const reserved = new Map<string, any>((manifest.data()?.published || []).map((item: any) => [item.id, item]));
-      existing.docs.forEach((doc) => reserved.set(doc.id, dailyReservation(doc.id, doc.data() as any)));
-      if (!publicationSlots([...reserved.values()], dailyFreeLimit).length) {
-        results.push({ date, saved: 0, fetched: 0, skippedManualOverride: existing.docs.filter((doc) => doc.data().manualOverride).length, message: 'Dnevni predlozi su već objavljeni.' });
-        continue;
-      }
+      const counts: Partial<PublicationAttempt> = {};
+      let scanCompleted = false;
+      let sourceIssues: PublicationAttempt['sourceIssues'] = [];
       try {
-        const data = await loadDailyCandidates(date, new Date(), deadline);
+        if (!siteSettings) throw new Error('Podešavanja dnevne objave nisu dostupna.');
+        const [existing, manifest] = await Promise.all([
+          db.collection('dailyAnalyses').where('date', '==', date).limit(50).get(), db.collection('dailyAutomation').doc(date).get(),
+        ]);
+        const reserved = new Map<string, ReturnType<typeof dailyReservation>>();
+        const manifestRows = manifest.data()?.published as ReturnType<typeof dailyReservation>[] | undefined;
+        for (const item of manifestRows || []) reserved.set(item.id, item);
+        existing.docs.forEach(doc => reserved.set(doc.id, dailyReservation(doc.id, doc.data() as Parameters<typeof dailyReservation>[1])));
+        const slots = publicationSlots([...reserved.values()], dailyFreeLimit);
+        const openFree = slots.filter(slot => slot === 'FREE').length;
+        const openVip = slots.length - openFree;
+        Object.assign(counts, { openFree, openVip });
+        if (!slots.length) {
+          results.push({ date, saved: 0, fetched: 0, skippedManualOverride: existing.docs.filter((doc) => doc.data().manualOverride).length, message: 'Dnevna mesta su već popunjena.' });
+          await trackAttempt(date, publicationAttempt(new Date(), 'no_slots', counts));
+          continue;
+        }
+        const data = await loadDailyCandidates(date, new Date(), deadline, slots.length);
+        scanCompleted = data.scanCompleted;
+        sourceIssues = data.sourceIssues;
+        Object.assign(counts, {
+          fixtures: data.fixtures, upcoming: data.upcoming, withOdds: data.fixturesWithOdds,
+          predictionsChecked: data.predictionAttempts, candidates: data.candidateFixtures,
+          groundedCandidates: new Set(data.candidates.filter(isGroundedDailyAnalysis).map(item => item.fixtureId ?? item.id)).size,
+        });
         if (dryRun) {
           const picks = selectDailyPublicationCandidates(date, data.candidates, [...reserved.values()], new Date(), dailyFreeLimit);
           results.push({ date, saved: 0, fixtures: data.fixtures, upcoming: data.upcoming, oddsPages: data.oddsPages,
@@ -81,21 +113,22 @@ export default async function handler(request: IncomingMessage, response: Server
           continue;
         }
         const published = await publishDailyCandidates(db, date, data.candidates);
-        const result = { date, ...published, fixtures: data.fixtures, upcoming: data.upcoming,
+        const outcome = publicationAttemptOutcome(published, data.budgetExhausted || Date.now() >= deadline - 5000);
+        const result = { date, ...published, outcome, fixtures: data.fixtures, upcoming: data.upcoming,
           oddsPages: data.oddsPages, oddsPagesTotal: data.oddsPagesTotal, warnings: data.warnings };
         results.push(result);
-        await db.collection('automationLogs').add({ action: 'daily-seed', ...result, createdAt: new Date().toISOString() });
-      } catch (error) {
-        const message = error instanceof Error ? error.message : 'Preuzimanje nije uspelo.';
-        results.push({ date, saved: 0, fetched: 0, failed: 1, error: message });
-        if (!dryRun) await db.collection('automationLogs').add({ action: 'daily-seed', date, status: 'error', message, createdAt: new Date().toISOString() });
+        await trackAttempt(date, publicationAttempt(new Date(), outcome, { ...counts, ...published }, scanCompleted, sourceIssues));
+      } catch {
+        console.error('Daily picks processing failed.');
+        results.push({ date, saved: 0, fetched: 0, failed: 1, error: 'Obrada dnevnih tipova nije uspela.' });
+        await trackAttempt(date, publicationAttempt(new Date(), 'error', counts, scanCompleted, sourceIssues));
       }
     }
     const sum = (key: string) => results.reduce((total, result) => total + (Number(result[key]) || 0), 0);
     if (dryRun) return sendJson(response, results.every(result => result.failed) ? 502 : 200,
-      { dryRun: true, saved: 0, plannedWrites: sum('plannedWrites') + Number((products as any).plannedWrites || 0), products, results });
+      { dryRun: true, saved: 0, failed: sum('failed') + productFailures, plannedWrites: sum('plannedWrites') + ('plannedWrites' in products ? Number(products.plannedWrites || 0) : 0), products, results });
     sendJson(response, results.every((result) => result.failed) ? 502 : 200, {
-      saved: sum('saved') + products.saved, fetched: sum('fetched'), skippedManualOverride: sum('skippedManualOverride'), failed: sum('failed'), products, results,
+      saved: sum('saved') + products.saved, fetched: sum('fetched'), skippedManualOverride: sum('skippedManualOverride'), failed: sum('failed') + productFailures, products, results,
     });
   } catch { sendJson(response, 503, { error: 'Automatska objava nije dostupna. Proverite serversku Firebase konfiguraciju.' }); }
 }
