@@ -58,7 +58,7 @@ export default function Register() {
             <UserPlus className="text-gold-500" size={32} />
           </div>
           <h2 className="text-3xl font-display font-bold mb-2">Napravi nalog</h2>
-          <p className="text-neutral-500">Kreiraj besplatan nalog i potvrdi email za pristup FREE tipovima. VIP pristup se aktivira nakon odobrenja administratora.</p>
+          <p className="text-neutral-500">Javni FREE tipovi dostupni su svima. Dodatni FREE tipovi dostupni su odobrenim nalozima. VIP pristup se aktivira nakon odobrenja administratora.</p>
         </div>
 
         {error && (

@@ -1,23 +1,24 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { LogIn, Mail, Lock, AlertCircle, Loader2 } from 'lucide-react';
 import { authService, getFirebaseErrorDetails } from '../services/authService';
 import { safeLoginRedirect } from '../utils/loginRedirect';
+import { getEmailVerificationNotice } from '../utils/authFeedback';
 
 export default function Login() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const { login } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
-  const [success, setSuccess] = useState(
-    searchParams.get('verified') === '1'
-      ? 'Email adresa je potvrđena. Možete se prijaviti; FREE tipovi su dostupni nakon verifikacije, a VIP pristup zahteva odobrenje administratora.'
-      : '',
-  );
+  const [success, setSuccess] = useState(() => getEmailVerificationNotice(
+    location.state?.emailVerified === true,
+    searchParams.get('verified'),
+  ));
   const [loading, setLoading] = useState(false);
   const [resetLoading, setResetLoading] = useState(false);
   const [resetMode, setResetMode] = useState(false);
