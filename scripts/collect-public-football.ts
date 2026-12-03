@@ -2,6 +2,8 @@ import { loadOpenPublicDatasets } from '../server/publicFootball/sync.js';
 import { COLLECTOR_BACKFILL_DAYS, COLLECTOR_LOOKAHEAD_DAYS, filterStaleCollectorDatasets, shouldWritePublicCollector, validateCollectorFreshness } from '../server/publicFootball/collector.js';
 import { addDays, localDate } from '../server/sportsApi.js';
 import { collectorSourcePolicy } from '../server/footballAnalytics/sourceRegistry.js';
+import { appendFile } from 'node:fs/promises';
+import { formatCollectorJobSummary } from '../server/publicFootball/collectorSummary.js';
 
 const baseUrl = process.env.ELITE_COLLECTOR_URL || 'https://eliteviptips.com/api/football-analytics';
 const audience = 'https://eliteviptips.com/api/football-analytics';
@@ -14,6 +16,15 @@ const requestedWriteEnabled = shouldWritePublicCollector(
 );
 // OpenLigaDB is a new public source; keep collector writes opt-in until its source policy is configured.
 const writeEnabled = requestedWriteEnabled && process.env.ELITE_PUBLIC_FOOTBALL_OPENLIGADB_SYNC_ENABLED === 'true';
+const writeGateReason = !requestedWriteEnabled
+  ? process.env.ELITE_COLLECTOR_EVENT_NAME === 'schedule' ? 'Scheduled writes are disabled.'
+    : process.env.ELITE_COLLECTOR_EVENT_NAME === 'workflow_dispatch' ? 'Manual write was not confirmed.'
+      : 'This event is dry-run only.'
+  : !writeEnabled ? 'The extra OpenLigaDB write gate currently disables the collector write path.' : null;
+async function writeJobSummary(input: Parameters<typeof formatCollectorJobSummary>[0]) {
+  const path = process.env.GITHUB_STEP_SUMMARY;
+  if (path) await appendFile(path, `${formatCollectorJobSummary(input)}\\n`);
+}
 
 async function getOidcToken() {
   if (!requestUrl || !requestToken) throw new Error('GitHub Actions OIDC kredencijali nisu dostupni.');
@@ -35,6 +46,8 @@ if (writeEnabled) {
   const status = await statusResponse.json() as { alreadySynced?: boolean; snapshotVerified?: boolean };
   if (status.alreadySynced && status.snapshotVerified) {
     console.log('Javni snapshot je već uspešno sinhronizovan za današnji datum; preskačem izvore.');
+    await writeJobSummary({ eventName: process.env.ELITE_COLLECTOR_EVENT_NAME || 'unknown', mode: 'already-current',
+      writeRequested: true, writeEnabled: true, freshness: null, datasets: [], transmittedMatches: 0, payloadBytes: 0 });
     process.exit(0);
   }
 }
@@ -75,9 +88,17 @@ if (Buffer.byteLength(body) > 1_900_000) throw new Error('Collector paket je pre
 if (!writeEnabled) {
   console.log(JSON.stringify({ mode: 'dry-run', window: { from, to }, providerRequests, datasets: filtered.map(({ name, state, records, reason }) => ({ name, state, records: records.length, reason })),
     freshness, eligibleToWrite: !freshnessError, reason: freshnessError, transmittedMatches, payloadBytes: Buffer.byteLength(body), writes: 0 }));
+  await writeJobSummary({ eventName: process.env.ELITE_COLLECTOR_EVENT_NAME || 'unknown', mode: 'dry-run', writeRequested: requestedWriteEnabled,
+    writeEnabled, writeGateReason, freshness, freshnessError, datasets: filtered.map(({ name, state, records, reason }) => ({ name, state, records: records.length, reason })),
+    providerRequests, transmittedMatches, payloadBytes: Buffer.byteLength(body) });
   process.exit(0);
 }
-if (freshnessError) throw new Error(freshnessError);
+if (freshnessError) {
+  await writeJobSummary({ eventName: process.env.ELITE_COLLECTOR_EVENT_NAME || 'unknown', mode: 'write', writeRequested: requestedWriteEnabled,
+    writeEnabled, writeGateReason, freshness, freshnessError, datasets: filtered.map(({ name, state, records, reason }) => ({ name, state, records: records.length, reason })),
+    providerRequests, transmittedMatches, payloadBytes: Buffer.byteLength(body) });
+  throw new Error(freshnessError);
+}
 
 const response = await fetch(`${baseUrl}?action=public-sync-ingest`, {
   method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body,
@@ -98,3 +119,6 @@ if (result.skipped === true) {
     throw new Error('Turso upis nema validan read-back receipt; workflow neće prijaviti uspeh.');
 }
 console.log(JSON.stringify({ window: { from, to }, freshness, providerRequests, datasets: filtered.map(({ name, state, records }) => ({ name, state, records: records.length })), transmittedMatches, result }));
+await writeJobSummary({ eventName: process.env.ELITE_COLLECTOR_EVENT_NAME || 'unknown', mode: 'write', writeRequested: requestedWriteEnabled,
+  writeEnabled, writeGateReason, freshness, datasets: filtered.map(({ name, state, records }) => ({ name, state, records: records.length })),
+  providerRequests, transmittedMatches, payloadBytes: Buffer.byteLength(body), result });
