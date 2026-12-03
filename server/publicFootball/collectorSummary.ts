@@ -36,7 +36,9 @@ export function formatCollectorJobSummary(input: CollectorSummaryInput) {
   const writeState = input.mode === 'write'
     ? input.result
       ? 'Write completed; verify receipt and record counts below.'
-      : 'Write requested.'
+      : input.freshnessError
+        ? 'Write blocked by the freshness gate; no write attempted.'
+        : 'Write requested.'
     : input.mode === 'already-current'
       ? 'No write needed; today’s snapshot was already verified.'
       : input.writeRequested && !input.writeEnabled
