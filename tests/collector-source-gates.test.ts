@@ -49,8 +49,9 @@ test('OpenFootball write permission is independent from OpenLigaDB opt-in but re
 });
 
 test('OpenFootball still must pass the freshness gate before a permitted write', () => {
+  const recentDates = ['2026-11-30', '2026-12-01', '2026-12-02'];
   const recent = Array.from({ length: COLLECTOR_MIN_RECENT_RESULTS }, (_, index) => observation({
-    sourceId: `recent-${index}`, matchDate: `2026-12-0${index + 1}`,
+    sourceId: `recent-${index}`, matchDate: recentDates[index],
     home: { sourceId: `home-${index}`, name: `Home ${index}` },
     away: { sourceId: `away-${index}`, name: `Away ${index}` },
   }));
