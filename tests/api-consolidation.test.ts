@@ -101,7 +101,7 @@ test('football-data keeps query validation, GET-only methods, response shape and
   const broken = createFootballDataHandler(async () => { throw new SportsApiError('Test upstream unavailable.', 503); });
   const failure = await call(broken, request('/api/football-data'));
   assert.equal(failure.statusCode, 503);
-  assert.deepEqual(failure.json, { error: 'Test upstream unavailable.' });
+  assert.deepEqual(failure.json, { error: 'Sportski podaci trenutno nisu dostupni.' });
   assert.equal(failure.headers['cache-control'], 'no-store');
 });
 
