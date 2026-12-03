@@ -1,0 +1,24 @@
+name: Collector source gate unit tests
+
+on:
+  push:
+    branches:
+      - codex/collector-source-gates
+    paths:
+      - 'server/publicFootball/collectorSourceGates.ts'
+      - 'tests/collector-source-gates.test.ts'
+      - '.github/workflows/collector-source-gates-tests.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  source-gates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Test source and freshness gates with fixtures only
+        run: node --experimental-strip-types --test tests/collector-source-gates.test.ts
