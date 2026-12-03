@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mapOpenLigaMatch, mapSportsDbEvent, mapFootballDataMatch, cachedSportsJson, teamKey } from '../server/freeFootballFeeds.ts';
 import { loadIndependentOdds, mapVerifiedOdds, oddsSportForFixture } from '../server/oddsProvider.ts';
-import { getSportsKey } from '../server/sportsApi.ts';
+import { getSportsKey, SportsApiError } from '../server/sportsApi.ts';
+import { createFootballDataHandler } from '../server/footballProviders/footballDataHandler.ts';
 import { resultQueueCursor } from '../server/resultsQueue.ts';
 import { resolveFootballData } from '../server/footballData.ts';
 import { clearSportsDataCache, MAX_SPORTS_CACHE_ENTRIES, resolveSportsDataWithProviders } from '../src/services/sportsData/sportsDataProvider.ts';
@@ -118,4 +119,21 @@ test('an empty successful fixture response falls through to another real match s
     if (enabled === undefined) delete process.env.API_FOOTBALL_ENABLED; else process.env.API_FOOTBALL_ENABLED = enabled;
     if (key === undefined) delete process.env.FOOTBALL_DATA_API_KEY; else process.env.FOOTBALL_DATA_API_KEY = key;
   }
+});
+
+test('public football data route hides synthetic provider configuration details', async () => {
+  const handler = createFootballDataHandler(async () => {
+    throw new SportsApiError('synthetic upstream configuration detail', 503);
+  });
+  let body = '';
+  const response = {
+    statusCode: 200,
+    setHeader: () => undefined,
+    end: (content: string) => { body = content; },
+  };
+
+  await handler({ method: 'GET', url: '/api/football-data' } as any, response as any);
+
+  assert.equal(response.statusCode, 503);
+  assert.deepEqual(JSON.parse(body), { error: 'Sportski podaci trenutno nisu dostupni.' });
 });
