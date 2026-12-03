@@ -1,0 +1,52 @@
+name: Refresh licensed German football results
+
+on:
+  schedule:
+    - cron: '43 5 * * *'
+  workflow_dispatch:
+    inputs:
+      confirm_write:
+        description: 'Sačuvaj samo promene u licenciranim OpenLigaDB podacima'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: openliga-results-main
+  cancel-in-progress: false
+
+jobs:
+  collect:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - name: Check source change date and refresh changed leagues
+        run: node --import tsx scripts/collect-openliga-results.ts
+      - name: Save changed ODbL data
+        if: github.event_name == 'schedule' || inputs.confirm_write
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git add -- data/openligadb/bl1.json data/openligadb/bl2.json data/openligadb/bl3.json
+          if git diff --cached --quiet; then
+            echo '### OpenLigaDB: nema promene za upis' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m 'Refresh licensed Bundesliga results and fixtures'
+          # Keep the job token out of the remote URL, shell args and repository config.
+          git -c 'credential.helper=!f() { printf "username=x-access-token\npassword=%s\n" "$GH_TOKEN"; }; f' push origin HEAD:refs/heads/main
+          echo '### OpenLigaDB: sačuvani novi rezultati i raspored' >> "$GITHUB_STEP_SUMMARY"

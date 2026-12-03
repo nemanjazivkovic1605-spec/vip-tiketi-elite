@@ -19,6 +19,10 @@ const recentlyVerified=(match:PublicMatch,now:Date)=>{
   return Number.isFinite(checkedAt)&&checkedAt<=now.getTime()+5*60_000&&now.getTime()-checkedAt<=COLLECTOR_MAX_RESULT_AGE_DAYS*86_400_000;
 };
 const upcoming=(match:PublicMatch,now:Date)=>recentlyVerified(match,now)&&['scheduled','unknown','live'].includes(match.status)&&match.ft.home===null&&match.date>=localDate(now)&&(!match.kickoffAt||match.status==='live'||Date.parse(match.kickoffAt)>now.getTime());
+export function verifiedScheduleLeagues(matches: PublicMatch[], filters: FinderFilters, now: Date) {
+  return new Set(matches.filter(row => row.date >= filters.from && row.date <= filters.to && upcoming(row, now))
+    .map(row => row.league.slug));
+}
 const order=(a:PublicMatch,b:PublicMatch)=>a.date.localeCompare(b.date)||(a.time||'99:99').localeCompare(b.time||'99:99')||a.id.localeCompare(b.id);
 export function publicPreview(matches:PublicMatch[],match:PublicMatch):PublicMatchPreview {
   const home=publicTeamForm(matches,match.homeTeam,match),away=publicTeamForm(matches,match.awayTeam,match);

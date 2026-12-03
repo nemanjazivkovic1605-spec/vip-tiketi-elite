@@ -61,7 +61,7 @@ test('fallback exists only in finder HTML and never presents unsupported analysi
   const handler = createPublicFootballHandler(async () => snapshot, () => now, async (filters, at) => {
     called++;
     return loadFinderSchedule(filters, at, { env, fetchLeague: async () => [fake()] });
-  });
+  }, async () => [], () => []);
   const call = async (url: string) => {
     const response = { statusCode: 200, body: '', headers: {} as Record<string, string>,
       setHeader(name: string, value: string) { this.headers[name] = value; }, end(body = '') { this.body = body; } };
