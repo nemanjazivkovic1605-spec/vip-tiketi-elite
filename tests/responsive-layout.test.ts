@@ -22,8 +22,7 @@ test('mobile form controls retain at least 16px text and native zoom-capable vie
 });
 
 test('server-rendered football pages have independent responsive and input sizing rules', () => {
-  assert.match(footballCss, /@media\(max-width:768px\)/);
-  assert.match(footballCss, /font-size:16px/);
+  assert.match(footballCss, /@media\(max-width:768px\)\{[^{}]*\.fp-filter-grid input,\.fp-filter-grid select,\.fp-season-filter select\{font-size:16px/);
   assert.match(footballCss, /overflow-wrap:anywhere/);
   assert.doesNotMatch(footballCss, /overflow-x\s*:\s*(?:hidden|clip)/);
 });
