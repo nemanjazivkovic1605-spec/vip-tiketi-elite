@@ -48,6 +48,7 @@ export function formatCollectorJobSummary(input: CollectorSummaryInput) {
           : input.freshnessError
             ? 'No write attempted; the freshness gate rejected this data.'
             : 'Dry-run only; data is eligible, but no write was attempted.';
+  const snapshotWrites = input.result && (input.result as any).snapshotWrite?.verified === true ? 1 : 0;
   const datasetRows = input.datasets.length
     ? input.datasets.map(dataset => `| ${safe(dataset.name)} | ${safe(dataset.state)} | ${dataset.records} | ${safe(dataset.reason || '')} |`).join('\n')
     : '| — | no datasets | 0 | — |';
@@ -60,6 +61,7 @@ export function formatCollectorJobSummary(input: CollectorSummaryInput) {
     `- Run mode: **${input.mode}** (${input.eventName}).`,
     `- Freshness: ${freshness}`,
     `- Write state: ${writeState}`,
+    `- Snapshot writes: ${snapshotWrites} (verified receipts only).`,
     `- Payload: ${input.transmittedMatches} match(es), ${input.payloadBytes} bytes.`,
     '',
     '| Dataset | State | Records | Note |',
