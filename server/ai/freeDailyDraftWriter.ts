@@ -14,6 +14,13 @@ type DraftInput = {
 type Dependencies = { key?: string; fetch?: typeof fetch; timeoutMs?: number };
 type DraftResult = { text: string; source: 'gemma' | 'grounded-template' };
 
+export function resolveFreeDraftKey(env: NodeJS.ProcessEnv = process.env) {
+  if (env.GEMMA_DRAFT_ENABLED === 'false') return '';
+  // Authentication can use the app's existing Google key. It does not change the
+  // single free-only model selected above or opt into a paid product.
+  return env.GEMMA_DRAFT_API_KEY?.trim() || env.GEMINI_API_KEY?.trim() || '';
+}
+
 type Facts = {
   match: string;
   market: string;
@@ -74,7 +81,7 @@ function renderPlan(access: DraftInput['access'], facts: Facts, plan: EditorialP
 
 export async function writeFreeDailyDraft(input: DraftInput, deps: Dependencies = {}): Promise<DraftResult> {
   const fallback: DraftResult = { text: typeof input.groundedReasoning === 'string' ? input.groundedReasoning.trim() : '', source: 'grounded-template' };
-  const key = (deps.key ?? process.env.GEMMA_DRAFT_API_KEY)?.trim();
+  const key = (deps.key ?? resolveFreeDraftKey()).trim();
   const facts = extractFacts(input);
   if (!key || !facts) return fallback;
 

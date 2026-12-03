@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { FREE_DAILY_DRAFT_MODEL, writeFreeDailyDraft } from '../server/ai/freeDailyDraftWriter.js';
+import { FREE_DAILY_DRAFT_MODEL, resolveFreeDraftKey, writeFreeDailyDraft } from '../server/ai/freeDailyDraftWriter.js';
 
 const input = {
   access: 'VIP' as const, homeTeam: 'Synthetic North', awayTeam: 'Synthetic South', market: 'Over 2.5',
@@ -9,6 +9,13 @@ const input = {
 const fallback = { text: input.groundedReasoning, source: 'grounded-template' };
 const mock = (text = '{"opening":"market","emphasis":"evidence"}', reason = 'STOP') =>
   new Response(JSON.stringify({ candidates: [{ finishReason: reason, content: { parts: [{ text }] } }] }));
+
+test('supports a dedicated key, existing server key, or a complete opt-out without changing the model', () => {
+  assert.equal(resolveFreeDraftKey({ GEMMA_DRAFT_API_KEY: ' preferred ', GEMINI_API_KEY: 'existing' }), 'preferred');
+  assert.equal(resolveFreeDraftKey({ GEMINI_API_KEY: 'existing', GEMINI_PRIMARY_MODEL: 'not-a-free-model' }), 'existing');
+  assert.equal(resolveFreeDraftKey({ GEMINI_API_KEY: 'existing', GEMMA_DRAFT_ENABLED: 'false' }), '');
+  assert.equal(resolveFreeDraftKey({}), '');
+});
 
 test('writer calls only free-only fixed Gemma model and sends minimal categorical context', async () => {
   let requests = 0;
