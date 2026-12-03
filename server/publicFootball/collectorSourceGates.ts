@@ -24,3 +24,13 @@ export function filterCollectorSourceDatasets<T extends CollectorSourceDataset>(
     return [{ ...dataset, records }];
   });
 }
+
+export function shouldWritePublicCollector(
+  eventName: string | undefined,
+  manualConfirmation: string | undefined,
+  dailyAutomationEnabled: string | undefined,
+) {
+  if (eventName === 'schedule') return dailyAutomationEnabled === 'true';
+  if (eventName === 'workflow_dispatch') return manualConfirmation === 'true';
+  return false;
+}
