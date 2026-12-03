@@ -1,59 +1,91 @@
-import React, { lazy, Suspense, useEffect, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { motion } from 'motion/react';
 import { Award, ChevronRight, Clock, Lock, ShieldCheck, Target, TrendingUp, Zap } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
 import { mockTipsService } from '../services/mockTips';
-import { MembershipStatus, TicketStatus, Tip, GlobalStats } from '../types';
+import { MembershipStatus, TicketStatus, type Tip, type GlobalStats, type User } from '../types';
 import { formatFirstMatchStartAt, formatTicketPublishedAt, isPredictionLockedForUser } from '../utils/tickets';
 import DataLoadFailure from '../components/utils/DataLoadFailure';
 import { withTimeout } from '../utils/async';
 import { formatLeagueName } from '../utils/leagueMapper';
+import { calculateStats } from '../utils/ticketStats';
 
-const isActiveLockedTicket = (tip: Tip) => tip.locked === true && tip.status === TicketStatus.PENDING;
+const isActiveTicket = (tip: Tip) =>
+  tip.status === TicketStatus.PENDING || tip.status === TicketStatus.POSTPONED;
+const activeTicketsPath = '/tickets?active=1';
 
 const formatPublishedAt = formatTicketPublishedAt;
 const formatFirstMatchAt = formatFirstMatchStartAt;
 const AdminTicketEditor = lazy(() => import('../components/admin/AdminTicketEditor'));
 
 export default function Dashboard() {
-  const { user, isAdmin, isApproved, canAccessFree, canAccessVip } = useAuth();
+  const { user, loading, isAdmin, canAccessFree, canAccessVip } = useAuth();
+  if (loading || !user) return <DashboardLoading />;
+
+  return (
+    <DashboardContent
+      key={JSON.stringify([user.id, isAdmin, canAccessFree, canAccessVip])}
+      user={user}
+      isAdmin={isAdmin}
+      canAccessFree={canAccessFree}
+      canAccessVip={canAccessVip}
+    />
+  );
+}
+
+function DashboardLoading() {
+  return (
+    <div role="status" className="flex min-h-[50vh] flex-col items-center justify-center gap-4">
+      <div aria-hidden="true" className="h-10 w-10 animate-spin rounded-full border-4 border-gold-500 border-t-transparent" />
+      <span className="text-sm text-neutral-400">Učitavanje pregleda naloga…</span>
+    </div>
+  );
+}
+
+function DashboardContent({ user, isAdmin, canAccessFree, canAccessVip }: {
+  user: User;
+  isAdmin: boolean;
+  canAccessFree: boolean;
+  canAccessVip: boolean;
+}) {
   const [recentTips, setRecentTips] = useState<Tip[]>([]);
   const [stats, setStats] = useState<GlobalStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [editingTip, setEditingTip] = useState<Tip | null>(null);
   const [loadError, setLoadError] = useState('');
+  const requestVersion = useRef(0);
 
-  const fetchData = async (showLoading = false) => {
+  const fetchData = useCallback(async (showLoading = false) => {
+    const request = ++requestVersion.current;
     if (showLoading) setLoading(true);
     setLoadError('');
     try {
-      const [visibleTips, s] = await withTimeout(Promise.all([
+      const visibleTips = await withTimeout(
         mockTipsService.getVisibleTips({ canAccessFree, canAccessVip }),
-        mockTipsService.getVisibleStats({ canAccessFree, canAccessVip }),
-      ]), 'Dashboard se učitava predugo. Pokušajte ponovo.');
+        'Dashboard se učitava predugo. Pokušajte ponovo.',
+      );
+      if (request !== requestVersion.current) return;
       setRecentTips(visibleTips.slice(0, 3));
-      setStats(s);
+      setStats(calculateStats(visibleTips));
     } catch (error) {
+      if (request !== requestVersion.current) return;
       console.error('Dashboard load failed:', error);
       setLoadError('Pregled naloga trenutno nije dostupan.');
     } finally {
-      if (showLoading) setLoading(false);
+      if (request === requestVersion.current) setLoading(false);
     }
-  };
+  }, [canAccessFree, canAccessVip]);
 
   useEffect(() => {
     void fetchData(true);
-    return mockTipsService.subscribe(() => void fetchData(), { canAccessFree, canAccessVip });
-  }, [canAccessFree, canAccessVip]);
+    const unsubscribe = mockTipsService.subscribe(() => void fetchData(), { canAccessFree, canAccessVip });
+    return () => {
+      requestVersion.current += 1;
+      unsubscribe();
+    };
+  }, [fetchData, canAccessFree, canAccessVip]);
 
-  if (loading) {
-    return (
-      <div className="min-h-[50vh] flex items-center justify-center">
-        <div className="w-10 h-10 border-4 border-gold-500 border-t-transparent rounded-full animate-spin"></div>
-      </div>
-    );
-  }
+  if (loading) return <DashboardLoading />;
 
   if (loadError && !stats) {
     return (
@@ -67,18 +99,18 @@ export default function Dashboard() {
     <div className="max-w-7xl mx-auto px-6 py-10">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-6 mb-12">
         <div className="min-w-0">
-          <h1 className="text-2xl sm:text-4xl font-display font-bold mb-2">Zdravo, <span className="gold-text">{user?.displayName || 'Šampione'}</span>!</h1>
+          <h1 className="text-2xl sm:text-4xl font-display font-bold mb-2">Zdravo, <span className="gold-text">{user.displayName || 'Šampione'}</span>!</h1>
           <p className="text-neutral-400">Dobrodošao nazad u svoj profitabilni hub.</p>
         </div>
 
         <div className="flex items-center gap-3 p-4 glass rounded-3xl">
-          <div className={`p-3 rounded-2xl ${isApproved ? 'bg-gold-500/10 text-gold-500' : 'bg-neutral-800 text-neutral-500'}`}>
+          <div className={`p-3 rounded-2xl ${canAccessVip ? 'bg-gold-500/10 text-gold-500' : 'bg-neutral-800 text-neutral-500'}`}>
             <ShieldCheck size={24} />
           </div>
           <div>
             <div className="text-xs text-neutral-500 font-bold uppercase tracking-widest">Status članarine</div>
-            <div className={`text-sm font-bold ${isApproved ? 'text-gold-500' : 'text-neutral-400'}`}>
-              {isApproved ? 'AKTIVAN VIP' : user?.membershipStatus === MembershipStatus.PENDING ? 'VIP NA ČEKANJU' : 'FREE NALOG'}
+            <div className={`text-sm font-bold ${canAccessVip ? 'text-gold-500' : 'text-neutral-400'}`}>
+              {canAccessVip ? 'AKTIVAN VIP' : user.membershipStatus === MembershipStatus.PENDING ? 'VIP NA ČEKANJU' : 'FREE NALOG'}
             </div>
           </div>
         </div>
@@ -106,10 +138,10 @@ export default function Dashboard() {
         <div className="lg:col-span-2 space-y-6">
           <div className="flex items-center justify-between mb-2">
             <h2 className="text-2xl font-bold flex items-center gap-2">
-              <Clock className="text-gold-500" /> Poslednji rezultati
+              <Clock className="text-gold-500" /> Poslednji tiketi
             </h2>
-            <Link to="/tickets" className="text-sm text-gold-500 font-bold hover:underline flex items-center gap-1">
-              Vidi sve <ChevronRight size={16} />
+            <Link to="/history" className="text-sm text-gold-500 font-bold hover:underline flex items-center gap-1">
+              Vidi istoriju <ChevronRight size={16} />
             </Link>
           </div>
 
@@ -138,12 +170,14 @@ export default function Dashboard() {
                 </div>
 
                 <div className="space-y-4">
-                  {isActiveLockedTicket(tip) ? (
+                  {tip.locked && isActiveTicket(tip) ? (
                     <div className="rounded-2xl border border-gold-500/20 bg-black/25 p-5 text-center">
                       <Lock className="mx-auto mb-3 text-gold-500" size={24} />
-                      <div className="font-display text-lg font-black">Meč zaključan</div>
+                      <div className="font-display text-lg font-black">
+                        {canAccessVip ? 'Detalji trenutno nisu dostupni' : 'Meč zaključan'}
+                      </div>
                       <p className="mt-2 text-[10px] font-bold uppercase tracking-widest text-neutral-500">
-                        {tip.isVip ? 'VIP tip dostupan samo VIP članovima' : 'Registrujte se da biste videli FREE tip'}
+                        {canAccessVip ? 'Proverite prikaz aktivnih tiketa.' : tip.isVip ? 'VIP tip dostupan samo VIP članovima' : 'Za FREE tip potreban je potvrđen nalog'}
                       </p>
                     </div>
                   ) : tip.matches.map((match, index) => {
@@ -180,11 +214,11 @@ export default function Dashboard() {
                 </div>
 
                 <Link
-                  to="/tickets"
+                  to={isActiveTicket(tip) ? activeTicketsPath : '/history'}
                   onClick={(event) => event.stopPropagation()}
                   className="mt-6 w-full py-3 bg-white/5 hover:bg-white/10 rounded-xl flex items-center justify-center gap-2 text-sm font-bold transition-all group-hover:text-gold-500"
                 >
-                  Otvori tiket <ChevronRight size={16} />
+                  {isActiveTicket(tip) ? 'Aktivni tiketi' : 'Istorija tiketa'} <ChevronRight size={16} />
                 </Link>
               </div>
             ))}
@@ -192,13 +226,13 @@ export default function Dashboard() {
         </div>
 
         <div className="space-y-8">
-          {!isApproved ? (
+          {!canAccessVip ? (
             <div className="glass p-8 rounded-[2.5rem] border-gold-500/30 gold-glow relative overflow-hidden">
               <div className="absolute top-0 right-0 w-32 h-32 bg-gold-500/10 blur-3xl -z-10"></div>
               <Zap className="text-gold-500 mb-6" size={40} />
               <h3 className="text-2xl font-bold mb-4">Postani VIP član</h3>
               <p className="text-neutral-400 text-sm leading-relaxed mb-8">
-                {user?.membershipStatus === MembershipStatus.PENDING
+                {user.membershipStatus === MembershipStatus.PENDING
                   ? 'Vaš VIP zahtev čeka potvrdu administratora.'
                   : 'Vaš FREE nalog je aktivan. Izaberite VIP paket za pristup premium analizama.'}
               </p>
@@ -214,8 +248,11 @@ export default function Dashboard() {
               <ShieldCheck className="text-gold-500 mb-6" size={40} />
               <h3 className="text-2xl font-bold mb-4">Elite VIP Pristup</h3>
               <p className="text-neutral-400 text-sm leading-relaxed mb-8">
-                Vaša pretplata je aktivna do: <br />
-                <span className="text-gold-500 font-bold">{user?.membershipExpDate || '15.06.2026'}</span>
+                {user.membershipExpDate ? (
+                  <>Vaša pretplata je aktivna do: <br />
+                    <span className="text-gold-500 font-bold">{user.membershipExpDate}</span>
+                  </>
+                ) : 'VIP pristup je aktivan.'}
               </p>
               <Link
                 to="/vip-tips"

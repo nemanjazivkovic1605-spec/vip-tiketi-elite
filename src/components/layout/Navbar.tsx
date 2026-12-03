@@ -62,13 +62,13 @@ export default function Navbar() {
     <nav className={`fixed left-0 top-0 z-50 w-full transition-all duration-300 ${
       compact || isOpen ? 'bg-neutral-950/95 backdrop-blur-xl shadow-[inset_0_-1px_0_rgba(255,255,255,0.05)]' : 'bg-transparent'
     }`}>
-      <div className={`mx-auto flex max-w-7xl items-center justify-between px-5 transition-[height] duration-300 md:px-6 ${compact ? 'h-16' : 'h-20'}`}>
-        <Link to="/" className="flex min-w-0 shrink items-center gap-2 font-display text-2xl font-black tracking-tighter">
+      <div className={`mx-auto flex max-w-7xl items-center justify-between gap-4 px-5 transition-[height] duration-300 md:px-6 ${compact ? 'h-16' : 'h-20'}`}>
+        <Link to="/" className="flex shrink-0 items-center gap-2 whitespace-nowrap font-display text-2xl font-black tracking-tighter">
           <Trophy className="text-gold-500" size={28} />
-          <span className="gold-text">ELITE</span> TIPS
+          <span><span className="gold-text">ELITE</span> TIPS</span>
         </Link>
 
-        <div className="hidden items-center gap-7 lg:flex">
+        <div className="hidden shrink-0 items-center gap-4 whitespace-nowrap xl:flex">
           {navLinks.map((link) => (
             link.path === '/fudbal' ? <a key={link.path} href={link.path} className="text-[12px] font-black uppercase tracking-widest text-neutral-400 transition-colors hover:text-gold-500">{link.label}</a> :
             <Link
@@ -83,12 +83,12 @@ export default function Navbar() {
           ))}
         </div>
 
-        <div className="hidden items-center gap-3 lg:flex">
+        <div className="hidden min-w-0 items-center gap-3 whitespace-nowrap xl:flex">
           {accountLinks.map((link) => (
             <Link
               key={link.path}
               to={link.path}
-              className={`text-[11px] font-black uppercase tracking-widest transition-colors hover:text-gold-500 ${
+              className={`shrink-0 text-[11px] font-black uppercase tracking-widest transition-colors hover:text-gold-500 ${
                 location.pathname === link.path ? 'text-gold-500' : 'text-neutral-500'
               }`}
             >
@@ -97,10 +97,11 @@ export default function Navbar() {
           ))}
           {user ? (
             <>
-              <span className="max-w-[180px] truncate text-xs font-bold text-neutral-500">{user.email}</span>
+              <span className="min-w-0 max-w-[180px] truncate text-xs font-bold text-neutral-500" title={user.email}>{user.email}</span>
               <button
+                type="button"
                 onClick={logout}
-                className="rounded-xl bg-white/5 p-2 text-neutral-400 transition-all hover:bg-red-500/10 hover:text-red-400"
+                className="shrink-0 rounded-xl bg-white/5 p-2 text-neutral-400 transition-all hover:bg-red-500/10 hover:text-red-400"
                 aria-label="Odjavi se"
               >
                 <LogOut size={19} />
@@ -115,7 +116,8 @@ export default function Navbar() {
 
         <button
           ref={mobileMenuButtonRef}
-          className="rounded-lg border border-white/10 bg-white/[0.035] p-2 text-neutral-100 transition-colors hover:border-gold-500/35 hover:text-gold-300 lg:hidden"
+          type="button"
+          className="shrink-0 rounded-lg border border-white/10 bg-white/[0.035] p-2 text-neutral-100 transition-colors hover:border-gold-500/35 hover:text-gold-300 xl:hidden"
           onClick={() => setIsOpen((open) => !open)}
           aria-label={isOpen ? 'Zatvori meni' : 'Otvori meni'}
           aria-expanded={isOpen}
@@ -125,14 +127,14 @@ export default function Navbar() {
         </button>
       </div>
 
-      <div id="mobile-primary-navigation" className="lg:hidden">
+      <div id="mobile-primary-navigation" className="xl:hidden">
         <AnimatePresence>
           {isOpen && (
             <motion.div
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: 'auto' }}
               exit={{ opacity: 0, height: 0 }}
-              className={`overflow-y-auto overscroll-contain border-b border-white/5 bg-neutral-950 lg:hidden ${compact ? 'max-h-[calc(100dvh-4rem)]' : 'max-h-[calc(100dvh-5rem)]'}`}
+              className={`overflow-y-auto overscroll-contain border-b border-white/5 bg-neutral-950 ${compact ? 'max-h-[calc(100dvh-4rem)]' : 'max-h-[calc(100dvh-5rem)]'}`}
             >
               <div className="flex flex-col gap-3 px-6 py-7">
                 {[...navLinks, ...accountLinks].map((link) => (
