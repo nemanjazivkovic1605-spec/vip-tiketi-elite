@@ -50,3 +50,47 @@ test('evicts the oldest live entry when capacity is reached', async () => {
   await cache.get('new', async () => { calls += 1; return 4; }, 10_000);
   assert.equal(calls, 0);
 });
+
+test('deduplicates a slow query beyond the data TTL and starts a fresh TTL on resolution', async () => {
+  let timestamp = 0;
+  const cache = createQueryCache(2, () => timestamp);
+  let calls = 0;
+  let finish!: (value: string) => void;
+  const loader = () => {
+    calls += 1;
+    return new Promise<string>((resolve) => { finish = resolve; });
+  };
+
+  const first = cache.get('slow', loader, 10_000);
+  timestamp = 11_000;
+  const duplicate = cache.get('slow', loader, 10_000);
+  assert.equal(calls, 1);
+
+  timestamp = 12_000;
+  finish('value');
+  assert.equal(await first, 'value');
+  assert.equal(await duplicate, 'value');
+
+  timestamp = 21_000;
+  assert.equal(await cache.get('slow', async () => 'unexpected', 10_000), 'value');
+  timestamp = 22_000;
+  assert.equal(await cache.get('slow', async () => 'fresh', 10_000), 'fresh');
+});
+
+test('retries a stuck loader after the finite grace period and ignores its late result', async () => {
+  let timestamp = 0;
+  const cache = createQueryCache(2, () => timestamp);
+  let finishOld!: (value: string) => void;
+  const oldPromise = cache.get('stuck', () => new Promise<string>((resolve) => { finishOld = resolve; }), 10_000);
+
+  timestamp = 30_001;
+  assert.equal(await cache.get('stuck', async () => 'replacement', 10_000), 'replacement');
+
+  timestamp = 39_000;
+  finishOld('late');
+  assert.equal(await oldPromise, 'late');
+  assert.equal(await cache.get('stuck', async () => 'unexpected', 10_000), 'replacement');
+
+  timestamp = 40_002;
+  assert.equal(await cache.get('stuck', async () => 'fresh', 10_000), 'fresh');
+});
