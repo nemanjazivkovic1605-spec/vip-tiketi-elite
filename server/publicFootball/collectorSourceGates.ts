@@ -36,7 +36,7 @@ export function shouldWritePublicCollector(
 }
 
 export function collectorFixtureIdentity(leagueId: string, season: string, home: string, away: string, date: string) {
-  const normalizeName = (value: string) => value.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase()
-    .replace(/\\b(fc|afc|cf|sc)\\b/g, '').replace(/[^a-z0-9]/g, '');
+  const normalizeName = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/\b(fc|afc|cf|sc)\b/g, '').replace(/[^a-z0-9]/g, '');
   return [leagueId, season, normalizeName(home), normalizeName(away), date].join(':');
 }
