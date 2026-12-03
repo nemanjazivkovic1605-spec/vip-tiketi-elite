@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import type { MatchObservation } from '../src/types/footballAnalytics.ts';
 import { collectorSourcePolicy } from '../server/footballAnalytics/sourceRegistry.ts';
 import { shouldWritePublicCollector } from '../server/publicFootball/collectorSourceGates.ts';
-import { collectorSourceIncluded, filterCollectorSourceDatasets, openLigaDBCollectorSourceEnabled } from '../server/publicFootball/collectorSourceGates.ts';
+import { collectorFixtureIdentity, collectorSourceIncluded, filterCollectorSourceDatasets, openLigaDBCollectorSourceEnabled } from '../server/publicFootball/collectorSourceGates.ts';
 
 const now = new Date('2026-12-02T12:00:00.000Z');
 const observation = (patch: Partial<MatchObservation> = {}): MatchObservation => ({
@@ -15,6 +15,23 @@ const observation = (patch: Partial<MatchObservation> = {}): MatchObservation =>
   extraTime: { home: null, away: null }, penalties: { home: null, away: null },
   xg: { home: null, away: null }, shots: { home: null, away: null }, shotsOnTarget: { home: null, away: null },
   events: null, individualShots: null, observedAt: now.toISOString(), statsChecked: false, ...patch,
+});
+
+test('freshness identity deduplicates the same real fixture across providers but keeps distinct fixtures', () => {
+  const openFootball = observation({ sourceId: 'of-123' });
+  const openLigaDB = observation({ provider: 'openligadb', sourceId: 'ol-987', home: { sourceId: 'different-home-id', name: 'Arsenal' }, away: { sourceId: 'different-away-id', name: 'Chelsea' } });
+  const otherFixture = observation({ sourceId: 'of-456', matchDate: '2026-12-02', home: { sourceId: 'liv', name: 'Liverpool' }, away: { sourceId: 'tot', name: 'Tottenham' } });
+
+  const identities = new Set([
+    collectorFixtureIdentity(openFootball, 'premier-league', '2026-12-01'),
+    collectorFixtureIdentity(openLigaDB, 'premier-league', '2026-12-01'),
+    collectorFixtureIdentity(otherFixture, 'premier-league', '2026-12-02'),
+  ]);
+  assert.equal(identities.size, 2);
+  assert.equal(
+    collectorFixtureIdentity(openFootball, 'premier-league', '2026-12-01'),
+    collectorFixtureIdentity(openLigaDB, 'premier-league', '2026-12-01'),
+  );
 });
 
 test('OpenLigaDB source opt-in requires both its explicit flag and policy approval', () => {
