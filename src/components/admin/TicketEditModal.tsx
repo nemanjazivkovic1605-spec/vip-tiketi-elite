@@ -282,12 +282,13 @@ export default function TicketEditModal({ tip, onClose, onSave, onDelete }: Tick
         aria-modal="true"
         aria-labelledby="admin-ticket-modal-heading"
         onClick={(event) => event.stopPropagation()}
-        className="glass w-full max-w-6xl max-h-[92vh] overflow-y-auto rounded-[2.5rem] border-gold-500/20 p-6 md:p-8 relative"
+        className="glass w-full max-w-6xl max-h-[92vh] grid grid-rows-[minmax(0,1fr)] overflow-hidden rounded-[2.5rem] border-gold-500/20 relative"
       >
         <button onClick={onClose} type="button" aria-label="Zatvori" className="absolute top-5 right-5 z-20 flex h-12 w-12 items-center justify-center bg-white/5 rounded-xl text-neutral-500 hover:text-white transition-colors">
           <X size={20} />
         </button>
 
+        <div className="min-h-0 min-w-0 overflow-y-auto overscroll-contain p-6 md:p-8">
         <div className="mb-8 pr-12">
           <div className="text-[10px] text-gold-500 font-black uppercase tracking-[0.24em] mb-2">Admin tiket</div>
           <h2 id="admin-ticket-modal-heading" className="text-3xl font-display font-bold">Izmeni tiket</h2>
@@ -526,6 +527,7 @@ export default function TicketEditModal({ tip, onClose, onSave, onDelete }: Tick
               </div>
             </div>
           </aside>
+        </div>
         </div>
       </motion.div>
     </div>

@@ -673,7 +673,7 @@ export default function FootballAnalytics() {
           >
             <button
               type="button"
-              className="mb-3 ml-auto flex h-11 w-11 items-center justify-center text-neutral-400"
+              className="sticky top-0 z-20 mb-3 ml-auto flex h-11 w-11 items-center justify-center rounded-lg bg-[#101010] text-neutral-400"
               aria-label="Zatvori analizu"
               onClick={closeDetail}
             >

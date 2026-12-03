@@ -587,7 +587,7 @@ export default function Tickets() {
               role="dialog"
               aria-modal="true"
               aria-labelledby="ticket-details-heading"
-              className={`relative w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-[2rem] border p-6 md:p-8 ${selectedVisuals.card}`}
+              className={`relative w-full max-w-4xl max-h-[90vh] grid grid-rows-[minmax(0,1fr)] overflow-hidden rounded-[2rem] border ${selectedVisuals.card}`}
             >
               <button
                 type="button"
@@ -598,6 +598,7 @@ export default function Tickets() {
                 <X size={18} />
               </button>
 
+              <div className="min-h-0 min-w-0 overflow-y-auto overscroll-contain p-6 md:p-8">
               <div className="relative pr-12">
                 <div className="flex flex-wrap items-center gap-2 mb-4">
                   <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest border ${getTicketProductTone(selectedTip).badge}`}>
@@ -645,6 +646,7 @@ export default function Tickets() {
                     <div className="text-xl font-display font-bold text-neutral-100">{selectedVisuals.label.replace(/[✓✕⏳]/g, '').trim()}</div>
                   </div>
                 </div>
+              </div>
               </div>
             </motion.div>
           </motion.div>

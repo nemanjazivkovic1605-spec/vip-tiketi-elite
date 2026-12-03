@@ -291,7 +291,7 @@ export default function MatchAnalysisDetail({
             className="max-h-[80vh] w-full max-w-xl overflow-y-auto rounded-lg border border-white/15 bg-[#141414] p-4"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between gap-3">
+            <div className="sticky top-0 z-20 flex items-center justify-between gap-3 bg-[#141414]">
               <h3 className="text-sm font-bold">
                 {drill.label} · konkretan uzorak
               </h3>

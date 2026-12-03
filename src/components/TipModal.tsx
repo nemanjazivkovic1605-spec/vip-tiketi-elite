@@ -132,12 +132,13 @@ export default function TipModal({ onClose, onSave, initialData }: TipModalProps
         aria-modal="true"
         aria-labelledby="tip-modal-heading"
         onClick={(event) => event.stopPropagation()}
-        className="glass w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-[3rem] p-8 md:p-12 relative"
+        className="glass w-full max-w-2xl max-h-[90vh] grid grid-rows-[minmax(0,1fr)] overflow-hidden rounded-[3rem] relative"
       >
         <button type="button" aria-label="Zatvori" onClick={onClose} className="absolute top-5 right-5 z-20 flex h-12 w-12 items-center justify-center rounded-full text-neutral-500 hover:text-white">
           <X size={24} />
         </button>
 
+        <div className="min-h-0 min-w-0 overflow-y-auto overscroll-contain p-8 md:p-12">
         <h2 id="tip-modal-heading" className="text-3xl font-display font-bold mb-8">{initialData ? 'Izmeni Tip' : 'Novi Tip'}</h2>
 
         <div className="space-y-8">
@@ -360,6 +361,7 @@ export default function TipModal({ onClose, onSave, initialData }: TipModalProps
            >
              SAČUVAJ TIP
            </button>
+        </div>
         </div>
       </motion.div>
     </div>

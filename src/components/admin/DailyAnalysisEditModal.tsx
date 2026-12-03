@@ -100,11 +100,13 @@ export default function DailyAnalysisEditModal({ analysis, onClose, onSave, onDe
         aria-modal="true"
         aria-labelledby="daily-analysis-modal-heading"
         onClick={(event) => event.stopPropagation()}
-        className="glass relative max-h-[92vh] w-full max-w-4xl overflow-y-auto rounded-[2rem] border border-gold-500/20 p-5 md:p-7"
+        className="glass relative max-h-[92vh] w-full max-w-4xl grid grid-rows-[minmax(0,1fr)] overflow-hidden rounded-[2rem] border border-gold-500/20"
       >
         <button type="button" onClick={onClose} className="absolute right-5 top-5 z-20 flex h-12 w-12 items-center justify-center rounded-xl bg-white/5 text-neutral-500 hover:text-white" aria-label="Zatvori">
           <X size={19} />
         </button>
+
+        <div className="min-h-0 min-w-0 overflow-y-auto overscroll-contain p-5 md:p-7">
         <div className="mb-6 pr-12">
           <div className="mb-2 text-[10px] font-black uppercase tracking-[0.24em] text-gold-500">Admin analiza</div>
           <h2 id="daily-analysis-modal-heading" className="font-display text-2xl font-bold">Izmeni dnevni tip</h2>
@@ -272,6 +274,7 @@ export default function DailyAnalysisEditModal({ analysis, onClose, onSave, onDe
           <button type="button" disabled={saving} onClick={remove} className="inline-flex items-center gap-2 rounded-xl border border-red-500/20 bg-red-500/10 px-5 py-3 text-[10px] font-black uppercase tracking-widest text-red-300 hover:bg-red-500/20 disabled:opacity-50">
             <Trash2 size={15} /> Obriši
           </button>
+        </div>
         </div>
       </motion.div>
     </div>
