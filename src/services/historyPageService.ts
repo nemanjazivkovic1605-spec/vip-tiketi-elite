@@ -7,7 +7,7 @@ import { readPublicStatsSummary } from './publicStatsSummary';
 import { readPublicHistorySnapshot } from './publicHistorySnapshot';
 import { getCachedQuery } from './firestore/queryCache';
 import { getTicketProductType } from '../utils/ticketProduct';
-import { shouldUsePublicHistoryFallback } from '../utils/historyPageData';
+import { canPersistPublicStatsPage, mergePublicStatsPage } from '../utils/historyPageData';
 
 export type HistoryPageOptions = { category?: 'all' | TicketProductType; status?: 'all' | TicketStatus; month?: string; date?: string; cursor?: string; limit?: number };
 export type HistoryPage = { tips: Tip[]; cursor?: string; hasMore: boolean };
@@ -43,13 +43,14 @@ export async function readHistoryPage(options: HistoryPageOptions = {}): Promise
   if (cached) return cached;
   return getCachedQuery(`history-page:${cacheKey}`, async () => {
     let result: HistoryPage;
-    const fallbackPage = async (): Promise<HistoryPage> => {
-      const fallback = (await readPublicHistorySnapshot()).filter((tip) =>
+    const readFilteredSnapshotRows = async () => (await readPublicHistorySnapshot()).filter((tip) =>
         (category === 'all' || getTicketProductType(tip) === category) && (status === 'all' || tip.status === status)
         && (!options.month || tip.date.startsWith(options.month)) && (!options.date || tip.date === options.date))
         .flatMap((tip) => { const entry = statsEntry(tip); return entry ? [{ tip, key: entryOrderKey(entry) }] : []; })
         .filter((item) => !options.cursor || item.key < options.cursor)
         .sort((a, b) => b.key.localeCompare(a.key));
+    const fallbackPage = async (): Promise<HistoryPage> => {
+      const fallback = await readFilteredSnapshotRows();
       return { tips: fallback.slice(0, limit).map(({ tip }) => mapTicketForPublic(tip)), hasMore: fallback.length > limit,
         cursor: fallback.slice(0, limit).at(-1)?.key };
     };
@@ -72,14 +73,23 @@ export async function readHistoryPage(options: HistoryPageOptions = {}): Promise
         getDocs(query(collection(db, 'publicStatsTickets'), where(documentId(), 'in', selected.slice(index * 30, index * 30 + 30).map((entry) => entry.id)))),
       ));
       const byId = new Map(snapshots.flatMap((snapshot) => snapshot.docs.map((value) => [value.id, mapTicketForPublic({ ...value.data(), id: value.id } as Tip)] as const)));
-      // Aggregate/ledger rows can outlive a missing public ticket projection. Do not
-      // silently turn those counted tickets into an empty (or partial) detail page.
-      if (selected.some((entry) => !byId.has(entry.id))) {
-        const fallback = await fallbackPage();
-        if (shouldUsePublicHistoryFallback(selected, new Set(byId.keys()), fallback.tips)) return fallback;
+      const missingProjection = selected.some((entry) => !byId.has(entry.id));
+      const fallbackById = new Map<string, Tip>();
+      if (missingProjection) {
+        // Keep every filtered snapshot row available until all selected ledger IDs
+        // have been looked up; unrelated rows must never enter a live ledger page.
+        const snapshotRows = await readFilteredSnapshotRows().catch((error) => {
+          console.warn('Public history fallback is unavailable for missing statistics rows.', error);
+          return [];
+        });
+        snapshotRows.forEach(({ tip }) => fallbackById.set(tip.id, mapTicketForPublic(tip)));
       }
-      result = { tips: selected.flatMap((entry) => byId.has(entry.id) ? [byId.get(entry.id)!] : []),
-        hasMore: entries.length > limit, cursor: selected.length ? entryOrderKey(selected[selected.length - 1]) : undefined };
+      const page = mergePublicStatsPage(entries.map((entry) => ({ ...entry, key: entryOrderKey(entry) })), limit, byId, fallbackById);
+      result = { tips: page.tips, hasMore: page.hasMore, cursor: page.cursor };
+      if (!canPersistPublicStatsPage(page)) {
+        // Avoid persisting a partial reconstruction under the current aggregate version.
+        return result;
+      }
     } catch (error) {
       console.warn('History read failed; using the last public snapshot.', error);
       result = await fallbackPage();
