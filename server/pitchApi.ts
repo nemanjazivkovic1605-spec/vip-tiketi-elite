@@ -30,13 +30,14 @@ const scoreNumber = (value: unknown): number | null => {
   return number !== null && Number.isInteger(number) ? number : null;
 };
 
-export const mapPitchMatch = (input: unknown): PitchPublicMatch | null => {
+export const mapPitchMatch = (input: unknown, now = new Date()): PitchPublicMatch | null => {
   const match = object(input);
   if (!match || typeof match.id !== 'string' || !/^m_[A-Za-z0-9]{6}$/.test(match.id)) return null;
   const home = object(match.home_team), away = object(match.away_team), league = object(match.league);
   const homeName = home?.name, awayName = away?.name, leagueName = league?.name;
   if (typeof homeName !== 'string' || !homeName.trim() || typeof awayName !== 'string' || !awayName.trim()
-    || typeof leagueName !== 'string' || !leagueName.trim() || typeof match.time_utc !== 'string') return null;
+    || typeof leagueName !== 'string' || !leagueName.trim() || typeof match.time_utc !== 'string'
+    || !/(?:Z|[+-]\d{2}:\d{2})$/.test(match.time_utc)) return null;
   const kickoff = new Date(match.time_utc);
   if (Number.isNaN(kickoff.getTime())) return null;
   const rawStatus = String(match.status || '').toLowerCase();
@@ -46,6 +47,7 @@ export const mapPitchMatch = (input: unknown): PitchPublicMatch | null => {
       ? 'POSTPONED'
       : ['live', 'in_progress', 'started', 'first_half', 'half_time', 'halftime', 'second_half', 'extra_time', 'penalties'].includes(rawStatus)
         ? 'LIVE' : 'SCHEDULED';
+  if (status === 'FINISHED' && kickoff > now) return null;
   const homeScore = scoreNumber(match.score_home), awayScore = scoreNumber(match.score_away);
   const result: PitchPublicMatch = {
     id: 'pitchapi:' + match.id, pitchMatchId: match.id, source: 'pitchapi',

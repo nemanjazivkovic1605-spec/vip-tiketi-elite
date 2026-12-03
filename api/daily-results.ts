@@ -8,11 +8,19 @@ export const maxDuration = 300;
 
 export default async function handler(request: IncomingMessage, response: ServerResponse) {
   response.setHeader('Cache-Control', 'no-store');
+  const url = new URL(request.url || '/', 'https://eliteviptips.com');
+  const action = url.searchParams.get('action');
+  if (action === 'public-ticket-summary' || action === 'public-ticket-archive') {
+    return (await import('../server/publicTickets/http.js')).readTicketSnapshotHandler(request,response,url,action);
+  }
+  if (action === 'refresh-public-ticket-snapshot') {
+    return (await import('../server/publicTickets/http.js')).refreshTicketSnapshotHandler(request,response,url);
+  }
   if (!['GET', 'POST'].includes(request.method || '')) return sendJson(response, 405, { error: 'Method not allowed.' });
   if (!isCronRequest(request) && !(request.method === 'POST' && (await isResultsRunnerRequest(request) || await isAdminRequest(request)))) return sendJson(response, 403, { error: 'Potrebna je cron ili administratorska autorizacija.' });
   try {
     const deadline = Date.now() + 220000;
-    const productsOnly = new URL(request.url || '/', 'https://eliteviptips.com').searchParams.get('mode') === 'products';
+    const productsOnly = url.searchParams.get('mode') === 'products';
     const errors: string[] = [];
     const products = await runProductResults(initAdminDb(), lookup => resolveFixtureForResult(lookup, true, true), new Date(), Date.now() + 90000)
       .catch(() => {

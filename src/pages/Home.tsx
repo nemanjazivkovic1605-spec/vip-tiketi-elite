@@ -78,10 +78,12 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    void reviewsService.getApprovedReviews()
-      .then(setReviews)
-      .catch((error) => console.warn('Reviews load failed:', error));
-  }, []);
+    let active = true;
+    void reviewsService.getApprovedReviews({ expanded: reviewsExpanded })
+      .then(next => { if (active) setReviews(next); })
+      .catch((error) => { if (active) console.warn('Reviews load failed:', error); });
+    return () => { active = false; };
+  }, [reviewsExpanded]);
 
   useEffect(() => {
     if (!hash) return;
@@ -372,10 +374,16 @@ export default function Home() {
             <div className="h-52 animate-pulse rounded-xl border border-white/10 bg-white/[0.035]" />
           ) : (
             <>
-              {homepageData?.recentTipsUseSavedResults && homepageData.recentTips.length > 0 && (
-                <p className="mb-3 px-1 text-xs text-neutral-400">Prikaz uključuje sačuvane rezultate.</p>
+              {homepageData?.recentTicketsFreshness === 'saved' && homepageData.latestTicketDate && (
+                <p role="status" className="mb-3 px-1 text-xs text-neutral-400">
+                  Sačuvani rezultati. Poslednji zabeleženi datum: {homepageData.latestTicketDate.split('-').reverse().join('.')}.
+                </p>
               )}
-              <RecentTicketsTable tips={homepageData?.recentTips ?? []} />
+              {homepageData?.recentTicketsFreshness === 'unavailable' ? (
+                <p role="status" className="rounded-xl border border-white/10 bg-black/40 px-4 py-8 text-center text-sm text-neutral-400">
+                  Aktuelni završeni tiketi trenutno nisu dostupni.
+                </p>
+              ) : <RecentTicketsTable tips={homepageData?.recentTips ?? []} />}
             </>
           )}
         </div>

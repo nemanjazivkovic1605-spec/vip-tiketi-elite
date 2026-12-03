@@ -46,33 +46,24 @@ test('request timeout aborts the transport and also bounds an unresponsive respo
   assert.equal(called, false);
 });
 
-test('a stalled Pitch request cannot hide successful fallback fixtures forever', async () => {
-  let stalled: AbortSignal | undefined;
-  await withBrowser((async (input, init) => {
-    if (String(input).includes('pitch-matches')) {
-      stalled = init?.signal as AbortSignal;
-      return new Promise(() => {});
-    }
-    return Response.json({ matches: [rawMatch()] });
+test('the unified date feed returns available fallback data with one request', async () => {
+  const calls: string[] = [];
+  await withBrowser((async input => {
+    calls.push(String(input));
+    return Response.json({ source: 'fallback', pitchAvailable: false, matches: [
+      { ...publicMatch, source: 'TheSportsDB', id: 'thestub:01' },
+      { ...publicMatch, date: '2026-11-22' },
+    ] });
   }) as typeof fetch, async () => {
-    const result = await pitchMatchesService.getMatchesForDate('2026-11-21', { timeoutMs: 20 });
+    const result = await pitchMatchesService.getMatchesForDate('2026-11-21');
     assert.equal(result.pitchAvailable, false);
     assert.equal(result.matches.length, 1);
-    assert.equal(result.matches[0].homeTeam, 'Home');
-    assert.equal(stalled?.aborted, true);
+    assert.equal(result.matches[0].source, 'TheSportsDB');
+    assert.deepEqual(calls, ['/api/pitch-matches?date=2026-11-21']);
   });
 });
 
-test('a stalled fallback cannot hide successful Pitch fixtures forever', async () => {
-  await withBrowser((async input => String(input).includes('pitch-matches')
-    ? Response.json({ source: 'pitchapi', matches: [publicMatch] }) : new Promise(() => {})) as typeof fetch, async () => {
-    const result = await pitchMatchesService.getMatchesForDate('2026-11-21', { timeoutMs: 20 });
-    assert.equal(result.pitchAvailable, true);
-    assert.deepEqual(result.matches, [publicMatch]);
-  });
-});
-
-test('changing dates cancels both source requests instead of returning an empty successful feed', async () => {
+test('changing dates cancels the unified request instead of returning an empty successful feed', async () => {
   const signals: AbortSignal[] = [];
   await withBrowser((async (_input, init) => {
     signals.push(init!.signal as AbortSignal);
@@ -84,7 +75,7 @@ test('changing dates cancels both source requests instead of returning an empty 
     await new Promise(resolve => setImmediate(resolve));
     controller.abort();
     await rejected;
-    assert.equal(signals.length, 2);
+    assert.equal(signals.length, 1);
     assert.ok(signals.every(signal => signal.aborted));
   });
 });
@@ -133,5 +124,19 @@ test('a stalled JSON body and failure of both sources stop loading with a bounde
     return response;
   }) as typeof fetch, async () => {
     await assert.rejects(pitchMatchesService.getMatchesForDate('2026-11-21', { timeoutMs: 20 }), /Izvori fudbalskih utakmica trenutno nisu dostupni/);
+  });
+});
+
+test('German partition is visibly attributed and duplicate fixtures are merged in app presentation only', async () => {
+  const fixture={ ...publicMatch, league:'German Bundesliga', homeTeam:'German Home FC',awayTeam:'German Away',status:'SCHEDULED' };
+  const licensed={...fixture,id:'openliga-confirmed-result',source:'OpenLigaDB',league:'Bundesliga',
+    status:'FINISHED',score:{home:0,away:1}};
+  await withBrowser((async () => Response.json({source:'pitchapi',matches:[fixture],openLiga:{matches:[licensed]}})) as typeof fetch, async () => {
+    const result = await pitchMatchesService.getMatchesForDate('2026-11-21');
+    assert.equal(result.includesOpenLiga,true);
+    assert.equal(result.matches.length,1);
+    assert.equal(result.matches[0].id,licensed.id);
+    assert.equal(result.matches[0].pitchMatchId,fixture.pitchMatchId);
+    assert.deepEqual(result.matches[0].score,licensed.score);
   });
 });

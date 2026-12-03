@@ -1,0 +1,55 @@
+name: Refresh shared public ticket snapshots
+
+on:
+  schedule:
+    - cron: '27 8 * * *'
+    - cron: '37 * * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Režim: probni nema Firestore čitanja niti upise'
+        type: choice
+        options: [dry-run, incremental, full]
+        default: dry-run
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: public-ticket-snapshot-production
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Build and verify the bounded public projection
+        env:
+          EVENT: ${{ github.event_name }}
+          CRON_SCHEDULE: ${{ github.event.schedule }}
+          MANUAL_MODE: ${{ inputs.mode }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mode="incremental"
+          if [[ "$EVENT" == "workflow_dispatch" ]]; then mode="$MANUAL_MODE"; fi
+          if [[ "$EVENT" == "schedule" && "$CRON_SCHEDULE" == '27 8 * * *' ]]; then mode="full"; fi
+          case "$mode" in dry-run|full|incremental) ;; *) exit 2 ;; esac
+          audience='https://eliteviptips.com/api/daily-results?action=refresh-public-ticket-snapshot'
+          encoded=$(jq -rn --arg value "$audience" '$value|@uri')
+          token=$(curl --fail --silent --show-error --max-time 15 \
+            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=$encoded" | jq -er '.value')
+          code=$(curl --silent --show-error --max-time 140 --write-out '%{http_code}' --output snapshot-result.json \
+            --request POST -H "Authorization: Bearer $token" "$audience&mode=$mode")
+          jq '{outcome,mode,fetched,new,updated,unchanged,removed,skipped,failed,writes,verified,count,generatedAt,latestTicketDate}' \
+            snapshot-result.json | tee -a "$GITHUB_STEP_SUMMARY"
+          [[ "$code" == 200 ]] || exit 1
+          if [[ "$mode" == dry-run ]]; then
+            jq -e '.outcome=="dry-run" and .fetched==0 and .writes==0' snapshot-result.json > /dev/null
+          else
+            jq -e '.verified==true and .count>0 and ((.outcome=="published" and .writes==2) or (.mode=="incremental" and .outcome=="unchanged" and .writes==0))' snapshot-result.json > /dev/null
+          fi

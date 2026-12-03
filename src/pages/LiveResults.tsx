@@ -1,18 +1,24 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { pitchMatchesService } from '../services/pitchMatchesService';
-import { MatchResult, MatchStatus } from '../types';
+import { pitchMatchesService, type PublicDateMatch } from '../services/pitchMatchesService';
+import { MatchStatus } from '../types';
 import { Calendar, RefreshCw, Trophy, AlertCircle, Clock, CheckCircle2 } from 'lucide-react';
 import { formatLeagueName } from '../utils/leagueMapper';
+import { belgradeDay, shiftBelgradeDay, validBelgradeDay } from '../utils/belgradeDays';
 
 export default function LiveResults() {
-  const [matches, setMatches] = useState<MatchResult[]>([]);
+  const [matches, setMatches] = useState<PublicDateMatch[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [pitchAvailable, setPitchAvailable] = useState(false);
+  const [includesOpenLiga, setIncludesOpenLiga] = useState(false);
   const [xgByMatch, setXgByMatch] = useState<Record<string, { home: number; away: number } | null>>({});
   const [xgLoading, setXgLoading] = useState<Record<string, boolean>>({});
-  const [selectedDate, setSelectedDate] = useState(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Belgrade' }).format(new Date()));
+  const [selectedDate, setSelectedDate] = useState(() => {
+    const requested = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('date') : null;
+    return requested && validBelgradeDay(requested) ? requested : belgradeDay();
+  });
+  const today = belgradeDay();
   const requestId = useRef(0);
   const activeRequest = useRef<AbortController | null>(null);
 
@@ -28,8 +34,9 @@ export default function LiveResults() {
       if (id === requestId.current) {
         setMatches(result.matches);
         setPitchAvailable(result.pitchAvailable);
+        setIncludesOpenLiga(result.includesOpenLiga);
       }
-    } catch (failure) {
+    } catch {
       if (id === requestId.current) setError('Rezultati trenutno nisu dostupni.');
     } finally {
       if (id === requestId.current) setLoading(false);
@@ -41,8 +48,7 @@ export default function LiveResults() {
     return () => { requestId.current++; activeRequest.current?.abort(); };
   }, [fetchData]);
 
-  const fetchXg = async (matchId: string) => {
-    const key = 'pitchapi:' + matchId;
+  const fetchXg = async (matchId: string, key: string) => {
     if (xgLoading[key] || Object.prototype.hasOwnProperty.call(xgByMatch, key)) return;
     setXgLoading((previous) => ({ ...previous, [key]: true }));
     try {
@@ -79,20 +85,32 @@ export default function LiveResults() {
         <div className="max-w-2xl">
           <h1 className="text-4xl md:text-5xl font-display font-bold mb-4">UTAKMICE I <span className="gold-text">REZULTATI</span></h1>
           <p className="text-neutral-400">Raspored i rezultati dostupnih fudbalskih liga. Izaberite datum za pregled utakmica.</p>
+          <p className="text-xs text-neutral-500 mt-3">Prikaz obuhvata samo utakmice sa potvrđenim podacima. Vreme je po Srbiji.</p>
+          {matches.some(match => match.source === 'football-data.org') && <p className="text-xs text-neutral-500 mt-1">Football data provided by the <a className="underline" href="https://www.football-data.org/">Football-Data.org API</a>.</p>}
+          {includesOpenLiga && <p className="text-xs text-neutral-500 mt-1">Data from <a className="underline" href="https://www.openligadb.de/">OpenLigaDB</a>, licensed under <a className="underline" href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a>.</p>}
           {pitchAvailable && <p className="text-xs text-green-400 mt-3">Za pojedine završene utakmice možete pogledati i xG.</p>}
         </div>
 
-        <div className="flex items-center gap-4 bg-white/[0.02] p-2 rounded-2xl border border-white/5">
+        <div className="min-w-0">
+        <div className="mb-2 flex flex-wrap gap-1" aria-label="Brz izbor datuma">
+          {([['Juče', -1], ['Danas', 0], ['Sutra', 1]] as const).map(([label, shift]) => {
+            const day = shiftBelgradeDay(today, shift);
+            return <button key={label} type="button" onClick={() => setSelectedDate(day)} aria-pressed={selectedDate === day}
+              className={`rounded-lg px-3 min-h-11 text-xs font-bold ${selectedDate === day ? 'bg-gold-500/15 text-gold-500' : 'text-neutral-400'}`}>{label}</button>;
+          })}
+        </div>
+        <div className="flex items-center gap-2 bg-white/[0.02] p-2 rounded-2xl border border-white/5">
           <input
             type="date"
             value={selectedDate}
-            onChange={(e) => setSelectedDate(e.target.value)}
-            className="bg-transparent border-none text-sm font-bold text-neutral-200 outline-none p-2 cursor-pointer"
+            onChange={(e) => { if (validBelgradeDay(e.target.value)) setSelectedDate(e.target.value); }}
+            className="bg-transparent border-none text-sm font-bold text-neutral-200 outline-none p-2 min-w-0 cursor-pointer"
             aria-label="Datum utakmica"
           />
           <button onClick={() => void fetchData()} disabled={loading} aria-label="Osveži rezultate" className="p-2 text-gold-500 disabled:opacity-50">
             <RefreshCw size={20} className={loading ? 'animate-spin' : ''} />
           </button>
+        </div>
         </div>
       </div>
 
@@ -128,17 +146,17 @@ export default function LiveResults() {
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-8 flex-1 w-full">
-                  <div className="flex-1 text-right font-display text-xl md:text-2xl font-bold">{match.homeTeam}</div>
+                <div className="flex items-center justify-between gap-2 md:gap-8 flex-1 w-full min-w-0">
+                  <div className="flex-1 min-w-0 break-words text-right font-display text-base md:text-2xl font-bold">{match.homeTeam}</div>
                   <div className="flex flex-col items-center gap-2">
-                    <div className="bg-black/40 px-6 py-3 rounded-2xl border border-white/5 min-w-[100px] text-center font-display text-3xl font-black text-gold-500 tabular-nums">
+                    <div className="bg-black/40 px-3 md:px-6 py-3 rounded-2xl border border-white/5 min-w-[4rem] md:min-w-[100px] text-center font-display text-xl md:text-3xl font-black text-gold-500 tabular-nums">
                       {match.score ? `${match.score.home} - ${match.score.away}` : 'v'}
                     </div>
                     <div className={`flex items-center gap-1.5 text-[10px] font-black uppercase tracking-tighter ${getStatusColor(match.status)}`}>
                       {getStatusIcon(match.status)} {match.status}
                     </div>
                   </div>
-                  <div className="flex-1 text-left font-display text-xl md:text-2xl font-bold">{match.awayTeam}</div>
+                  <div className="flex-1 min-w-0 break-words text-left font-display text-base md:text-2xl font-bold">{match.awayTeam}</div>
                 </div>
 
                 <div className="hidden lg:flex w-1/4 justify-end">
@@ -149,7 +167,7 @@ export default function LiveResults() {
                    )}
                 </div>
                 </div>
-                {match.source === 'pitchapi' && match.id.startsWith('pitchapi:') && match.status === MatchStatus.FINISHED && (
+                {match.pitchMatchId && match.status === MatchStatus.FINISHED && (
                   <div className="mt-4 w-full border-t border-white/10 pt-3 flex justify-end text-xs">
                     {Object.prototype.hasOwnProperty.call(xgByMatch, match.id) ? (
                       xgByMatch[match.id] ? (
@@ -159,7 +177,7 @@ export default function LiveResults() {
                       ) : <span className="text-neutral-500">xG nije dostupan za ovaj meč.</span>
                     ) : (
                       <button type="button" disabled={Boolean(xgLoading[match.id])}
-                        onClick={() => void fetchXg(match.id.slice('pitchapi:'.length))}
+                        onClick={() => void fetchXg(match.pitchMatchId!, match.id)}
                         className="rounded-lg border border-gold-500/30 px-3 py-2 font-bold text-gold-400 disabled:opacity-50">
                         {xgLoading[match.id] ? 'Učitavanje xG...' : 'Prikaži xG'}
                       </button>
@@ -176,7 +194,7 @@ export default function LiveResults() {
            <h3 className="text-xl font-bold mb-2">Trenutno nema dostupnih rezultata.</h3>
            <p className="text-neutral-500 max-w-sm mx-auto">Za izabrani datum ({selectedDate}) nema dostupnih rezultata.</p>
            <button
-             onClick={() => setSelectedDate(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Belgrade' }).format(new Date()))}
+             onClick={() => setSelectedDate(belgradeDay())}
              className="mt-8 text-gold-500 font-bold uppercase text-xs tracking-widest hover:underline"
            >
              Vrati se na danasnje rezultate

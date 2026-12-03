@@ -4,7 +4,7 @@ import { AlertCircle, Calendar, CheckCircle2, Clock, Search, XCircle } from 'luc
 import { mockTipsService } from '../services/mockTips';
 import { Match, TicketStatus, Tip } from '../types';
 import { formatFirstMatchStartAt, formatTicketPublishedAt, getMatchEventTime, isPublicFinishedTicket } from '../utils/tickets';
-import { useAuth } from '../hooks/useAuth';
+import { readPublicTicketData } from '../services/publicTicketData';
 import { formatLeagueName } from '../utils/leagueMapper';
 import { getHistoryMonths, isInHistoryMonth } from '../utils/historyMonths';
 
@@ -47,7 +47,7 @@ const getStatusMeta = (status: TicketStatus) => {
 };
 
 export default function Results() {
-  const { canAccessVip } = useAuth();
+  const [savedThrough, setSavedThrough] = useState<string | null>(null);
   const [tips, setTips] = useState<Tip[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedMonth, setSelectedMonth] = useState('all');
@@ -56,18 +56,19 @@ export default function Results() {
   const [teamFilter, setTeamFilter] = useState('');
 
   useEffect(() => {
+    let disposed = false;
     const fetchData = async () => {
-      try {
-        const publishedTips = await mockTipsService.getVisibleHistoryTips({ canAccessVip });
-        setTips(publishedTips);
-      } finally {
-        setLoading(false);
-      }
+      const archive = await readPublicTicketData().catch(() => null);
+      if (disposed) return;
+      setTips(archive?.tips ?? []);
+      setSavedThrough(archive?.freshness === 'saved' ? archive.latestTicketDate : null);
+      setLoading(false);
     };
 
     void fetchData();
-    return mockTipsService.subscribePublicStats(() => void fetchData());
-  }, [canAccessVip]);
+    const unsubscribe = mockTipsService.subscribePublicStats(() => void fetchData());
+    return () => { disposed = true; unsubscribe(); };
+  }, []);
 
   const results = useMemo<PublishedResult[]>(() => {
     return tips
@@ -100,6 +101,9 @@ export default function Results() {
         <div className="max-w-2xl">
           <h1 className="text-4xl md:text-5xl font-display font-bold mb-4">PRETHODNI <span className="gold-text">REZULTATI</span></h1>
           <p className="text-neutral-400">Pregled objavljenih tipova i njihovih završenih rezultata.</p>
+          {savedThrough && <p role="status" className="mt-2 text-sm text-neutral-400">
+            Sačuvani rezultati. Poslednji zabeleženi datum: {formatDate(savedThrough)}.
+          </p>}
         </div>
       </div>
 

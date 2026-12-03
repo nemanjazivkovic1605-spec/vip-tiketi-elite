@@ -1,9 +1,9 @@
 import { appendFileSync } from 'node:fs';
-import { publicCollectorRunMode, publicCollectorRunSummary, type CollectorRunOutcome } from '../server/publicFootball/collectorRun.js';
+import { publicCollectorRunMode, publicCollectorRunSummary, type CollectorAccounting, type CollectorRunOutcome } from '../server/publicFootball/collectorRun.js';
 import { loadOpenPublicDatasets } from '../server/publicFootball/sync.js';
 import { COLLECTOR_BACKFILL_DAYS, COLLECTOR_LOOKAHEAD_DAYS, filterStaleCollectorDatasets, validateCollectorFreshness } from '../server/publicFootball/collector.js';
 import { addDays, localDate } from '../server/sportsApi.js';
-import { collectorLeagueSummary, summarizeCollectorLeagues } from './public-football-collector-diagnostics.js';
+import { checkCollectorWriteReceipt, collectorLeagueSummary, summarizeCollectorLeagues } from './public-football-collector-diagnostics.js';
 
 const baseUrl = process.env.ELITE_COLLECTOR_URL || 'https://eliteviptips.com/api/football-analytics';
 const audience = 'https://eliteviptips.com/api/football-analytics';
@@ -18,12 +18,17 @@ const mode = publicCollectorRunMode(
 const writeEnabled = mode === 'scheduled-write' || mode === 'confirmed-write';
 let outcomeReported = false;
 let leagueDiagnostics: ReturnType<typeof summarizeCollectorLeagues> = [];
-function report(outcome: CollectorRunOutcome, details: Record<string, unknown> = {}, candidateMatches?: number) {
+function report(outcome: CollectorRunOutcome, details: Record<string, unknown> = {}, candidateMatches?: number, accounting?: CollectorAccounting) {
   outcomeReported = true;
-  console.log(JSON.stringify({ mode: writeEnabled ? 'write' : 'dry-run', modeReason: mode, outcome, ...details, leagueDiagnostics }));
+  console.log(JSON.stringify({ mode: writeEnabled ? 'write' : 'dry-run', modeReason: mode, outcome, ...details, accounting, leagueDiagnostics }));
+  if (process.env.GITHUB_ACTIONS === 'true') {
+    if (mode === 'schedule-disabled') console.warn('::warning title=OpenFootball upis nije uključen::Zakazano izvršavanje je provera bez upisa.');
+    if (outcome === 'dry-run-blocked') console.warn('::warning title=OpenFootball nije svež::Ništa nije upisano; zadržan je postojeći snapshot.');
+    if (outcome === 'written-partial' || details.coverage === 'partial') console.warn('::warning title=OpenFootball delimična pokrivenost::Upis je potvrđen, ali nisu osvežene sve lige.');
+  }
   if (process.env.GITHUB_STEP_SUMMARY) {
     try {
-      appendFileSync(process.env.GITHUB_STEP_SUMMARY, publicCollectorRunSummary({ mode, outcome, candidateMatches })
+      appendFileSync(process.env.GITHUB_STEP_SUMMARY, publicCollectorRunSummary({ mode, outcome, candidateMatches, accounting })
         + collectorLeagueSummary(leagueDiagnostics));
     }
     catch { console.warn('GitHub Actions rezime kolektora nije mogao biti sačuvan.'); }
@@ -41,6 +46,7 @@ async function getOidcToken() {
   return body.value;
 }
 
+type SyncStatus = { alreadySynced?: boolean; snapshotVerified?: boolean; matchCount?: number };
 async function run() {
   let headers: Record<string, string> = { Accept: 'application/json' };
   if (writeEnabled) {
@@ -48,9 +54,9 @@ async function run() {
     headers = { Authorization: `Bearer ${token}`, Accept: 'application/json' };
     const statusResponse = await fetch(`${baseUrl}?action=public-sync-status`, { headers, signal: AbortSignal.timeout(20_000) });
     if (!statusResponse.ok) throw new Error(`Turso sync status nije dostupan (HTTP ${statusResponse.status}).`);
-    const status = await statusResponse.json() as { alreadySynced?: boolean; snapshotVerified?: boolean };
+    const status = await statusResponse.json() as SyncStatus;
     if (status.alreadySynced && status.snapshotVerified) {
-      report('already-verified', { submittedMatches: 0, writes: 0 });
+      report('already-verified', { submittedMatches: 0, writes: 0 }, undefined, { submitted: 0, storedMatches: status.matchCount });
       return;
     }
   }
@@ -85,7 +91,11 @@ async function run() {
   let freshnessError: string | null = null;
   try { freshness = validateCollectorFreshness(filtered, now); }
   catch (error) { freshnessError = error instanceof Error ? error.message : 'Izvor nema potvrđenu svežinu.'; }
-  const candidateMatches = filtered.reduce((total, dataset) => total + dataset.records.length, 0);
+  const count = (groups: typeof datasets) => groups.reduce((total, dataset) => total + dataset.records.length, 0);
+  const downloaded = count(datasets);
+  const candidateMatches = count(filtered);
+  const preflight = { downloaded, outsideWindow: downloaded - count(windowed), excludedByFreshness: count(windowed) - candidateMatches };
+  const datasetCounts = filtered.map(({ name, state, records }) => ({ name, state, records: records.length }));
   const body = JSON.stringify({ datasets: filtered });
   if (Buffer.byteLength(body) > 1_900_000) throw new Error('Collector paket je prevelik; ništa nije poslato.');
 
@@ -93,11 +103,12 @@ async function run() {
     report(freshnessError ? 'dry-run-blocked' : 'dry-run-ready', { window: { from, to }, providerRequests,
       datasets: filtered.map(({ name, state, records, reason }) => ({ name, state, records: records.length, reason })),
       freshness, eligibleToWrite: !freshnessError, reason: freshnessError, candidateMatches, transmittedMatches: 0,
-      submittedMatches: 0, payloadBytes: Buffer.byteLength(body), writes: 0 }, candidateMatches);
+      submittedMatches: 0, payloadBytes: Buffer.byteLength(body), writes: 0 }, candidateMatches, { ...preflight, submitted: 0 });
     return;
   }
   if (freshnessError) {
-    report('blocked', { reason: freshnessError, transmittedMatches: 0, submittedMatches: 0, writes: 0 }, candidateMatches);
+    report('blocked', { reason: freshnessError, window: { from, to }, providerRequests, datasets: datasetCounts,
+      transmittedMatches: 0, submittedMatches: 0, writes: 0 }, candidateMatches, { ...preflight, submitted: 0 });
     throw new Error(freshnessError);
   }
 
@@ -105,23 +116,35 @@ async function run() {
     method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body,
     signal: AbortSignal.timeout(210_000),
   });
-  let result = await response.json().catch(() => ({})) as Record<string, any>;
-  if (!response.ok) throw new Error(`Turso sinhronizacija nije prihvaćena (HTTP ${response.status}).`);
+  const result = await response.json().catch(() => ({})) as Record<string, unknown>;
+  if (!response.ok) {
+    report('failed', { httpStatus: response.status, window: { from, to }, providerRequests, datasets: datasetCounts,
+      submittedMatches: candidateMatches, writes: 'unverified' }, candidateMatches, { ...preflight, submitted: candidateMatches });
+    throw new Error(`Turso sinhronizacija nije prihvaćena (HTTP ${response.status}).`);
+  }
+  const details = { window: { from, to }, freshness, providerRequests, datasets: datasetCounts,
+    candidateMatches, transmittedMatches: candidateMatches, submittedMatches: candidateMatches };
   if (result.skipped === true) {
     const latestResponse = await fetch(`${baseUrl}?action=public-sync-status`, { headers, signal: AbortSignal.timeout(20_000) });
-    const latest = latestResponse.ok ? await latestResponse.json() as { alreadySynced?: boolean; snapshotVerified?: boolean } : {};
+    const latest = latestResponse.ok ? await latestResponse.json() as SyncStatus : {};
     if (!latest.alreadySynced || !latest.snapshotVerified) throw new Error('Collector je preskočen, ali Turso snapshot nije potvrđen kao svež.');
-    result = { ...result, verifiedByStatus: true };
-  } else {
-    const receipt = result.snapshotWrite;
-    if (!['complete', 'partial'].includes(result.status) || receipt?.provider !== 'turso' || receipt?.verified !== true
-      || typeof receipt.version !== 'string' || receipt.version.length === 0
-      || !Number.isInteger(receipt.matchCount) || receipt.matchCount !== result.finalMatches)
-      throw new Error('Turso upis nema validan read-back receipt; workflow neće prijaviti uspeh.');
+    report('already-verified', { ...details, writes: 0 }, candidateMatches,
+      { ...preflight, submitted: candidateMatches, storedMatches: latest.matchCount });
+    return;
   }
-  report(result.skipped === true ? 'already-verified' : result.status === 'complete' ? 'written-complete' : 'written-partial',
-    { window: { from, to }, freshness, providerRequests, datasets: filtered.map(({ name, state, records }) => ({ name, state, records: records.length })),
-      candidateMatches, transmittedMatches: candidateMatches, submittedMatches: candidateMatches, writes: result.skipped === true ? 0 : 1, result }, candidateMatches);
+
+  let accounting: ReturnType<typeof checkCollectorWriteReceipt>;
+  try { accounting = checkCollectorWriteReceipt(result, candidateMatches); }
+  catch (error) {
+    report('failed', { ...details, writes: 'unverified' }, candidateMatches, { ...preflight, submitted: candidateMatches });
+    throw error;
+  }
+  const outcome = accounting.created + accounting.updated === 0 ? 'verified-unchanged'
+    : result.status === 'complete' ? 'written-complete' : 'written-partial';
+  report(outcome, { ...details, writes: 1, coverage: result.status }, candidateMatches,
+    { ...preflight, submitted: candidateMatches, ...accounting });
+  if (accounting.created + accounting.updated + accounting.unchanged === 0)
+    throw new Error('Turso je potvrdio samo status, bez ijedne prihvaćene utakmice.');
 }
 try { await run(); }
 catch (error) {

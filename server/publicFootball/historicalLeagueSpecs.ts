@@ -1,6 +1,7 @@
 // Known league files in the official openfootball/football.json CC0 archive.
 // Keep event-catalog aliases and archive league pages on the same canonical slug.
 export const historicalLeagueSpecs = {
+  'en.1': { slug: 'england-premier-league', name: 'Premier League', country: 'England', key: 'soccer_epl' },
   'es.1': { slug: 'spain-la-liga', name: 'La Liga', country: 'Spain', key: 'soccer_spain_la_liga' },
   'es.2': { slug: 'spain-segunda-division', name: 'Segunda División', country: 'Spain', key: 'soccer_spain_segunda_division' },
   'it.1': { slug: 'italy-serie-a', name: 'Serie A', country: 'Italy', key: 'soccer_italy_serie_a' },
@@ -18,4 +19,7 @@ export const historicalLeagueSpecs = {
 
 const legacySlugs = new Map<string, string>(Object.values(historicalLeagueSpecs)
   .map(x => [`odds-${x.key.slice(7).replaceAll('_', '-')}`, x.slug]));
+// Retain the public provider option and old links, but resolve its fixtures and
+// statistics against the same league identity as the OpenLigaDB archive.
+legacySlugs.set('odds-germany-liga3', 'germany-3-liga');
 export const canonicalHistoricalLeague = (input: string) => legacySlugs.get(input) ?? input;

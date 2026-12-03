@@ -1,7 +1,8 @@
-import type { FinderFilters } from '../../src/types/publicFootball.js';
+import type { FinderFilters, PublicMatch } from '../../src/types/publicFootball.js';
 import { cachedSportsJson } from '../freeFootballFeeds.js';
 import { localDate } from '../sportsApi.js';
-import { historicalLeagueSpecs } from './historicalLeagueSpecs.js';
+import { canonicalHistoricalLeague, historicalLeagueSpecs } from './historicalLeagueSpecs.js';
+import { englishClubName } from '../footballAnalytics/englishPyramid.js';
 
 export type FinderScheduleLeague = { key: string; slug: string; name: string; country?: string };
 
@@ -100,6 +101,13 @@ const timeFormat = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Belgrade
 const teamLabel = (value: unknown) => typeof value === 'string' && value.length <= 100
   && /^[\p{L}\p{M}\p{N} .’'&()+/,:–-]+$/u.test(value) ? value.trim() : '';
 const nameKey = (value: string) => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+const clubKey = (value: string, league: string) => nameKey(
+  (league.startsWith('england-') ? englishClubName(value) : value).replace(/\b(fc|cf|afc|sc)\b/gi, ''),
+);
+const fixtureKey = (league: string, home: string, away: string) => {
+  const homeKey = clubKey(home, league), awayKey = clubKey(away, league);
+  return homeKey && awayKey && homeKey !== awayKey ? `${league}:${homeKey}:${awayKey}` : null;
+};
 
 function selectFixtures(payload: unknown, league: FinderScheduleLeague, filters: FinderFilters, now: Date) {
   if (!Array.isArray(payload)) return [];
@@ -113,11 +121,11 @@ function selectFixtures(payload: unknown, league: FinderScheduleLeague, filters:
     if (!Number.isFinite(kickoff.getTime()) || kickoff.getTime() <= now.getTime()
       || kickoff.toISOString().slice(0, 10) !== event.commence_time.slice(0, 10)) return [];
     const home = teamLabel(event.home_team), away = teamLabel(event.away_team);
-    const homeKey = nameKey(home.replace(/\b(fc|cf|afc|sc)\b/gi, '')), awayKey = nameKey(away.replace(/\b(fc|cf|afc|sc)\b/gi, ''));
-    if (!homeKey || !awayKey || homeKey === awayKey || (search && !nameKey(`${home} ${away}`).includes(search))) return [];
+    const key = fixtureKey(canonicalHistoricalLeague(league.slug), home, away);
+    if (!key || (search && !nameKey(`${home} ${away}`).includes(search))) return [];
     const date = localDate(kickoff);
     if (date < filters.from || date > filters.to) return [];
-    return [{ key: `${league.slug}:${homeKey}:${awayKey}`, kickoff: kickoff.getTime(),
+    return [{ key, kickoff: kickoff.getTime(),
       row: { date, time: timeFormat.format(kickoff), league: league.name, home, away } }];
   });
 }
@@ -130,17 +138,18 @@ const fetchFixtures = (league: FinderScheduleLeague, key: string) => {
 
 // Presentation-only fallback: no raw event IDs, prices, response bodies, statistics or storage.
 export async function loadFinderSchedule(filters: FinderFilters, now: Date, {
-  env = process.env, fetchLeague = fetchFixtures, maxWait, catalog = finderScheduleLeagues, excludeLeagueSlugs,
+  env = process.env, fetchLeague = fetchFixtures, maxWait, catalog = finderScheduleLeagues, excludeLeagueSlugs, knownFixtures = [],
 }: {
   env?: NodeJS.ProcessEnv; fetchLeague?: (league: FinderScheduleLeague, key: string) => Promise<unknown>; maxWait?: number;
   catalog?: readonly FinderScheduleLeague[];
   excludeLeagueSlugs?: ReadonlySet<string>;
+  knownFixtures?: readonly Pick<PublicMatch, 'league' | 'date' | 'homeTeam' | 'awayTeam'>[];
 } = {}): Promise<FinderSchedule> {
   const key = availableKey(env);
   if (!key || usesFinderStats(filters)) return empty();
   const candidates = [...new Map(catalog.filter(league => leagueKey(league.key)).map(league => [league.key, league])).values()];
-  const leagues = filters.league ? candidates.filter(league => filters.league === league.slug).slice(0, 1)
-    : candidates.filter(league => !excludeLeagueSlugs?.has(league.slug)).sort((a, b) => (overviewPriority.get(a.key) ?? 100) - (overviewPriority.get(b.key) ?? 100)
+  const leagues = filters.league ? candidates.filter(league => filters.league === canonicalHistoricalLeague(league.slug)).slice(0, 1)
+    : candidates.filter(league => !excludeLeagueSlugs?.has(canonicalHistoricalLeague(league.slug))).sort((a, b) => (overviewPriority.get(a.key) ?? 100) - (overviewPriority.get(b.key) ?? 100)
       || a.name.localeCompare(b.name) || a.key.localeCompare(b.key)).slice(0, overviewLimit);
   const completed: ReturnType<typeof selectFixtures> = [];
   const inFlight = leagues.map(league => Promise.resolve().then(() => fetchLeague(league, key))
@@ -154,6 +163,10 @@ export async function loadFinderSchedule(filters: FinderFilters, now: Date, {
     if (!unique.has(item.key)) unique.set(item.key, item);
     else if (unique.get(item.key)?.kickoff !== item.kickoff) unique.set(item.key, null);
   }
-  const distinct = [...unique.values()].flatMap(item => item ? [item] : []);
+  const represented = new Set(knownFixtures.flatMap(match => {
+    const key = fixtureKey(match.league.slug, match.homeTeam, match.awayTeam);
+    return key ? [`${key}:${match.date}`] : [];
+  }));
+  const distinct = [...unique.values()].flatMap(item => item && !represented.has(`${item.key}:${item.row.date}`) ? [item] : []);
   return { rows: distinct.slice(filters.offset, filters.offset + pageSize).map(item => item.row), total: distinct.length };
 }
