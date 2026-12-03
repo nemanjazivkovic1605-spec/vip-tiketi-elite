@@ -173,7 +173,7 @@ export default function Checkout() {
             <dl className="mt-5 grid gap-3">
               <div className="rounded-xl border border-white/10 bg-white/[0.035] p-4">
                 <dt className="text-[9px] font-black uppercase tracking-widest text-neutral-500">Broj tekućeg računa</dt>
-                <dd className="mt-2 break-all font-display text-xl font-black tracking-wide text-gold-200">{PAYMENT_ACCOUNT}</dd>
+                <dd className="mt-2 [overflow-wrap:anywhere] font-display text-xl font-black tracking-wide text-gold-200">{PAYMENT_ACCOUNT}</dd>
               </div>
               <div className="rounded-xl border border-white/10 bg-white/[0.035] p-4">
                 <dt className="text-[9px] font-black uppercase tracking-widest text-neutral-500">Svrha uplate</dt>
@@ -181,7 +181,7 @@ export default function Checkout() {
               </div>
               <div className="rounded-xl border border-white/10 bg-white/[0.035] p-4">
                 <dt className="text-[9px] font-black uppercase tracking-widest text-neutral-500">Napomena uz uplatu</dt>
-                <dd className="mt-2 break-all text-sm font-bold text-neutral-200">{paymentNote}</dd>
+                <dd className="mt-2 [overflow-wrap:anywhere] text-sm font-bold text-neutral-200">{paymentNote}</dd>
               </div>
             </dl>
 

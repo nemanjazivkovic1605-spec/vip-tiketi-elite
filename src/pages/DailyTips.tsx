@@ -232,20 +232,20 @@ const AnalysisCard = React.memo(function AnalysisCard({ item, canAccessVip, isAd
       <div className="relative flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <SportIcon sport={item.sport} />
-          <span className="rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[8px] font-black uppercase tracking-widest text-neutral-300">
+          <span className="shrink-0 whitespace-nowrap rounded-full border border-white/10 bg-white/[0.04] px-2.5 py-1 text-[8px] font-black uppercase tracking-wide text-neutral-300">
             {sportLabel(item.sport)}
           </span>
-          <span className="max-w-[180px] truncate rounded-full border border-gold-500/20 bg-gold-500/10 px-2.5 py-1 text-[8px] font-black uppercase tracking-widest text-gold-300 md:max-w-[260px]">
+          <span className="max-w-[180px] shrink-0 truncate whitespace-nowrap rounded-full border border-gold-500/20 bg-gold-500/10 px-2.5 py-1 text-[8px] font-black uppercase tracking-wide text-gold-300 md:max-w-[260px]">
             {formatLeagueName(item.league)}
           </span>
-          <span className={`rounded-full border px-2.5 py-1 text-[8px] font-black uppercase tracking-widest ${
+          <span className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-[8px] font-black uppercase tracking-wide ${
             access === 'VIP'
               ? 'border-gold-500/45 bg-gold-500 text-black'
               : 'border-white/10 bg-white/5 text-neutral-300'
           }`}>
             {access}
           </span>
-          <span className={`rounded-full border px-2.5 py-1 text-[8px] font-black uppercase tracking-widest ${dailyStatusStyle(item.status)}`}>
+          <span className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-[8px] font-black uppercase tracking-wide ${dailyStatusStyle(item.status)}`}>
             {dailyStatusLabel(item.status)}
           </span>
         </div>
@@ -319,12 +319,12 @@ const AnalysisCard = React.memo(function AnalysisCard({ item, canAccessVip, isAd
 
       {!isVipLocked && <div className="relative mt-3 flex flex-wrap gap-2">
         {(item.badges || []).map((badge) => (
-          <span key={badge} className="inline-flex items-center gap-1 rounded-full border border-gold-500/25 bg-gold-500/10 px-2.5 py-1 text-[8px] font-black uppercase tracking-widest text-gold-300">
+          <span key={badge} className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-gold-500/25 bg-gold-500/10 px-2.5 py-1 text-[8px] font-black uppercase tracking-wide text-gold-300">
             {badge === 'ELITE PICK' ? <Star size={11} /> : badge === 'HIGH VALUE' ? <Flame size={11} /> : <ShieldCheck size={11} />}
             {badge}
           </span>
         ))}
-        <span className={`rounded-full border px-2.5 py-1 text-[8px] font-black uppercase tracking-widest ${riskStyle[risk]}`}>
+        <span className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-[8px] font-black uppercase tracking-wide ${riskStyle[risk]}`}>
           Rizik: {risk === 'LOW' ? 'Nizak' : risk === 'MEDIUM' ? 'Srednji' : 'Visok'}
         </span>
       </div>}

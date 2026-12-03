@@ -11,16 +11,22 @@ export default function Navbar() {
   const location = useLocation();
   const { user, logout, isAdmin } = useAuth();
 
-  const handleMobileMenuKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
-    if (!isOpen || event.key !== 'Escape') return;
-    event.preventDefault();
-    setIsOpen(false);
-    mobileMenuButtonRef.current?.focus();
-  };
+  useEffect(() => {
+    if (!isOpen) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      setIsOpen(false);
+      mobileMenuButtonRef.current?.focus({ preventScroll: true });
+    };
+    document.addEventListener('keydown', closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
+  }, [isOpen]);
 
   useEffect(() => {
     const handleScroll = () => setScrolled(window.scrollY > 50);
-    window.addEventListener('scroll', handleScroll);
+    handleScroll();
+    window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
 
@@ -51,12 +57,13 @@ export default function Navbar() {
     : [];
 
   const isHome = location.pathname === '/';
+  const compact = scrolled || !isHome;
   return (
     <nav className={`fixed left-0 top-0 z-50 w-full transition-all duration-300 ${
-      scrolled || !isHome ? 'border-b border-white/5 bg-neutral-950/92 py-3 backdrop-blur-xl' : 'bg-transparent py-5'
+      compact || isOpen ? 'bg-neutral-950/95 backdrop-blur-xl shadow-[inset_0_-1px_0_rgba(255,255,255,0.05)]' : 'bg-transparent'
     }`}>
-      <div className="mx-auto flex max-w-7xl items-center justify-between px-5 md:px-6">
-        <Link to="/" className="flex items-center gap-2 font-display text-2xl font-black tracking-tighter">
+      <div className={`mx-auto flex max-w-7xl items-center justify-between px-5 transition-[height] duration-300 md:px-6 ${compact ? 'h-16' : 'h-20'}`}>
+        <Link to="/" className="flex min-w-0 shrink items-center gap-2 font-display text-2xl font-black tracking-tighter">
           <Trophy className="text-gold-500" size={28} />
           <span className="gold-text">ELITE</span> TIPS
         </Link>
@@ -110,7 +117,6 @@ export default function Navbar() {
           ref={mobileMenuButtonRef}
           className="rounded-lg border border-white/10 bg-white/[0.035] p-2 text-neutral-100 transition-colors hover:border-gold-500/35 hover:text-gold-300 lg:hidden"
           onClick={() => setIsOpen((open) => !open)}
-          onKeyDown={handleMobileMenuKeyDown}
           aria-label={isOpen ? 'Zatvori meni' : 'Otvori meni'}
           aria-expanded={isOpen}
           aria-controls="mobile-primary-navigation"
@@ -126,8 +132,7 @@ export default function Navbar() {
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: 'auto' }}
               exit={{ opacity: 0, height: 0 }}
-              onKeyDown={handleMobileMenuKeyDown}
-              className="overflow-hidden border-b border-white/5 bg-neutral-950 lg:hidden"
+              className={`overflow-y-auto overscroll-contain border-b border-white/5 bg-neutral-950 lg:hidden ${compact ? 'max-h-[calc(100dvh-4rem)]' : 'max-h-[calc(100dvh-5rem)]'}`}
             >
               <div className="flex flex-col gap-3 px-6 py-7">
                 {[...navLinks, ...accountLinks].map((link) => (
@@ -146,7 +151,7 @@ export default function Navbar() {
                 <div className="my-2 h-px bg-white/5" />
                 {user ? (
                   <div className="flex flex-col gap-4">
-                    <div className="break-all text-xs font-bold text-neutral-500">{user.email}</div>
+                    <div className="min-w-0 max-w-full text-xs font-bold text-neutral-500 [overflow-wrap:anywhere] [word-break:normal]">{user.email}</div>
                     <button
                       onClick={() => { logout(); setIsOpen(false); }}
                       className="flex items-center gap-2 font-bold text-red-400"

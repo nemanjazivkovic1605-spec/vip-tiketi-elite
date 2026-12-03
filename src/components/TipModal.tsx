@@ -139,7 +139,7 @@ export default function TipModal({ onClose, onSave, initialData }: TipModalProps
         </button>
 
         <div className="min-h-0 min-w-0 overflow-y-auto overscroll-contain p-8 md:p-12">
-        <h2 id="tip-modal-heading" className="text-3xl font-display font-bold mb-8">{initialData ? 'Izmeni Tip' : 'Novi Tip'}</h2>
+        <h2 id="tip-modal-heading" className="mb-8 pr-12 font-display text-2xl font-bold sm:text-3xl">{initialData ? 'Izmeni Tip' : 'Novi Tip'}</h2>
 
         <div className="space-y-8">
            {/* Basic Info */}

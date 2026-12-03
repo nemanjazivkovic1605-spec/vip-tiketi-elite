@@ -671,8 +671,11 @@ export default function Tickets() {
               role="dialog"
               aria-modal="true"
               aria-labelledby="ticket-analysis-locked-heading"
-              className="max-w-md rounded-[2rem] border border-gold-500/25 bg-neutral-950 p-7 text-center shadow-2xl shadow-gold-500/10"
+              className="relative min-w-0 max-w-md rounded-[2rem] border border-gold-500/25 bg-neutral-950 p-7 text-center shadow-2xl shadow-gold-500/10"
             >
+              <button type="button" aria-label="Zatvori obaveštenje o analizi" onClick={() => setAccessMessage('')} className="absolute right-3 top-3 z-20 flex h-11 w-11 items-center justify-center rounded-full text-neutral-400 hover:bg-white/5 hover:text-white">
+                <X size={18} />
+              </button>
               <Lock className="mx-auto mb-4 text-gold-500" size={34} />
               <h3 id="ticket-analysis-locked-heading" className="mb-3 text-xl font-display font-black">Analiza je zaključana</h3>
               <p className="text-sm leading-7 text-neutral-400">{accessMessage}</p>

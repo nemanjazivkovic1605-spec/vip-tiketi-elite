@@ -146,11 +146,11 @@ export function DailyPickCard({
       <div className={`pointer-events-none absolute -right-12 -top-12 h-40 w-40 rounded-full blur-3xl ${isVip ? 'bg-gold-500/30' : 'bg-blue-500/30'}`} />
       <div className="relative">
         <div className="mb-4 flex items-start justify-between gap-3">
-          <div>
+          <div className="min-w-0 flex-1">
             <h3 className="font-display text-xl font-black uppercase text-white">{title}</h3>
             <p className="mt-1 text-xs text-neutral-300">{description}</p>
           </div>
-          {badge && <span className="rounded-lg border border-blue-400 bg-blue-950/75 px-2 py-1 text-[9px] font-black uppercase tracking-widest text-cyan-300">{badge}</span>}
+          {badge && <span className="inline-flex shrink-0 whitespace-nowrap rounded-lg border border-blue-400 bg-blue-950/75 px-2 py-1 text-[9px] font-black uppercase tracking-wide text-cyan-300">{badge}</span>}
         </div>
         <ul className="space-y-2.5 text-xs text-neutral-100">
           {features.map((feature) => (
@@ -160,13 +160,13 @@ export function DailyPickCard({
             </li>
           ))}
         </ul>
-        <div className="mt-5 flex items-stretch">
-          <div className={`flex items-center rounded-l-lg border px-4 font-display font-black ${isVip ? 'text-2xl border-gold-300/80 bg-gold-700 text-white' : 'text-sm border-green-400/70 bg-green-950 text-green-400 sm:text-base'}`}>
+        <div className="mt-5 flex min-w-0 items-stretch">
+          <div className={`flex shrink-0 items-center whitespace-nowrap rounded-l-lg border px-3 sm:px-4 font-display font-black ${isVip ? 'text-xl sm:text-2xl border-gold-300/80 bg-gold-700 text-white' : 'text-xs sm:text-base border-green-400/70 bg-green-950 text-green-400'}`}>
             {price}
           </div>
           <Link
             to={target}
-            className={`inline-flex flex-1 items-center justify-center gap-2 rounded-r-lg px-4 py-3 text-xs font-black uppercase tracking-wide transition-all ${
+            className={`inline-flex min-w-0 flex-1 items-center justify-center gap-1 rounded-r-lg px-2 py-3 text-[10px] font-black uppercase leading-tight tracking-wide transition-all sm:gap-2 sm:px-4 sm:text-xs ${
               isVip
                 ? 'bg-gold-400 text-black shadow-[0_0_24px_rgba(245,124,0,0.42)] hover:bg-gold-300 hover:shadow-[0_0_34px_rgba(245,124,0,0.58)]'
                 : 'bg-blue-500 text-white shadow-[0_0_24px_rgba(37,99,235,0.42)] hover:bg-blue-400 hover:shadow-[0_0_34px_rgba(37,99,235,0.58)]'
@@ -224,9 +224,9 @@ export function PricingCard({
   }[tone];
 
   return (
-    <article className={`group relative flex min-h-[310px] flex-col rounded-xl border p-5 transition-all duration-300 hover:-translate-y-1 hover:border-gold-400/70 hover:shadow-[0_14px_36px_rgba(0,0,0,0.32)] ${styles}`}>
+      <article className={`group relative flex min-h-[310px] min-w-0 flex-col rounded-xl border p-5 transition-all duration-300 hover:-translate-y-1 hover:border-gold-400/70 hover:shadow-[0_14px_36px_rgba(0,0,0,0.32)] ${styles}`}>
       {popular && (
-        <div className="absolute -top-3 left-1/2 -translate-x-1/2 rounded-b-lg rounded-t-md bg-yellow-400 px-3 py-1 text-[9px] font-black uppercase tracking-widest text-black">
+        <div className="absolute -top-3 left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded-b-lg rounded-t-md bg-yellow-400 px-3 py-1 text-[9px] font-black uppercase tracking-widest text-black">
           Najpopularniji
         </div>
       )}

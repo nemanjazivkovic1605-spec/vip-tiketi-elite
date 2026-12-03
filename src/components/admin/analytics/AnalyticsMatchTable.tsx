@@ -49,7 +49,7 @@ export default function AnalyticsMatchTable({ matches, onOpen, actionLabel = 'H2
               {notes?.get(match.id) && <p>{notes.get(match.id)}</p>}
               <p>Izvor: {match.sources.map(source => source.provider).join(', ')}</p>
               <p>Provera: {match.lastCheckedAt || match.observedAt}</p>
-              <p className="break-all text-[10px] text-neutral-500">ID: {match.id}</p>
+              <p className="[overflow-wrap:anywhere] text-[10px] text-neutral-500">ID: {match.id}</p>
               {!match.kickoffAt && match.matchTime && <p>* Vremenska zona nije potvrđena izvorom.</p>}
               {match.sourceUrl && <a href={match.sourceUrl} target="_blank" rel="noreferrer" className="text-gold-300 underline underline-offset-2">Pogledaj izvor</a>}
             </div>

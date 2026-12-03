@@ -37,3 +37,22 @@ test('ticket detail close control is a 44px-or-larger foreground hit target', ()
   assert.ok(blockSize >= 11 && inlineSize >= 11, 'both target dimensions are at least 44px');
   assert.match(button[0], /onClick=\{\(\) => setSelectedTip\(null\)\}/);
 });
+
+test('admin user cards and desktop table retain their responsive layouts and actions', () => {
+  const admin = readFileSync(resolve(root, 'src/pages/Admin/AdminDashboard.tsx'), 'utf8');
+  const card = admin.slice(admin.indexOf('className="space-y-3 lg:hidden"'), admin.indexOf('aria-label="Korisnička tabela'));
+  assert.match(admin, /aria-label="Status korisnika"/);
+  assert.match(admin, /Korisnička tabela[^\n]+lg:block/);
+  assert.match(card, /\[overflow-wrap:anywhere\][^\n]+\{u.email\}/);
+  assert.match(card, /whitespace-nowrap[^\n]+VERIFIKOVAN/);
+  for (const handler of ['handleVerifyUser', 'handleSetFreeUser', 'handleUpdateUserStatus', 'handleRemoveVip', 'handleActivateUserPlan', 'handleExtendUser', 'handleUnblockUser', 'handleDeleteUser', 'handleUpdateAdminNote']) {
+    assert.ok(card.includes(handler), handler);
+  }
+  assert.doesNotMatch(admin, /md:pr-\[470px\]/);
+});
+
+test('locked ticket analysis dialog has a close button with a full touch hit area', () => {
+  const button = tickets.match(/<button[^>]*aria-label="Zatvori obaveštenje o analizi"(?:(?!<\/button>)[\s\S])*?<\/button>/)?.[0] || '';
+  assert.match(button, /setAccessMessage\(''\)/);
+  assert.match(button, /\bh-11 w-11\b/);
+});

@@ -43,6 +43,17 @@ type TicketBuilderItem = {
 type TicketAccessType = 'FREE' | 'VIP';
 type BuilderTicketType = 'VIP Dubl' | 'VIP Combo';
 type UserStatusFilter = 'all' | 'pending' | 'approved' | 'expired' | 'blocked' | 'free' | 'silver' | 'gold' | 'elite';
+const USER_STATUS_OPTIONS: ReadonlyArray<{ label: string; value: UserStatusFilter }> = [
+  { label: 'Svi korisnici', value: 'all' },
+  { label: 'Na čekanju', value: 'pending' },
+  { label: 'Aktivni VIP', value: 'approved' },
+  { label: 'Istekli', value: 'expired' },
+  { label: 'Blokirani', value: 'blocked' },
+  { label: 'Free', value: 'free' },
+  { label: 'Silver', value: 'silver' },
+  { label: 'Gold', value: 'gold' },
+  { label: 'Elite', value: 'elite' },
+];
 type TipPublicationFilter = 'all' | 'draft' | 'published';
 type DailyLifecycleFilter = 'active' | 'finished';
 type AdminTab = 'overview' | 'users' | 'purchases' | 'matches' | 'tips' | 'analyses' | 'reviews' | 'settings';
@@ -91,6 +102,8 @@ export default function AdminDashboard() {
   const { user, logout, isAdmin } = useAuth();
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
+  const notificationButtonRef = useRef<HTMLButtonElement>(null);
   const [isTipModalOpen, setIsTipModalOpen] = useState(false);
   const [editingTip, setEditingTip] = useState<Tip | undefined>(undefined);
   const [editingTicket, setEditingTicket] = useState<Tip | null>(null);
@@ -101,6 +114,21 @@ export default function AdminDashboard() {
   const [userSearch, setUserSearch] = useState('');
   const [notifications, setNotifications] = useState<AdminNotification[]>([]);
   const [showNotifications, setShowNotifications] = useState(false);
+  useEffect(() => {
+    if (!isMobileMenuOpen && !showNotifications) return;
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      if (showNotifications) {
+        setShowNotifications(false);
+        notificationButtonRef.current?.focus();
+      } else {
+        setIsMobileMenuOpen(false);
+        mobileMenuButtonRef.current?.focus();
+      }
+    };
+    document.addEventListener('keydown', dismiss);
+    return () => document.removeEventListener('keydown', dismiss);
+  }, [isMobileMenuOpen, showNotifications]);
   const [tips, setTips] = useState<Tip[]>([]);
   const [dailyAnalyses, setDailyAnalyses] = useState<DailyAnalysisItem[]>([]);
   const [reviews, setReviews] = useState<Review[]>([]);
@@ -1410,7 +1438,7 @@ export default function AdminDashboard() {
     if (ticketCart.length === 0) return null;
 
     return (
-      <aside className="fixed inset-x-4 bottom-4 z-[70] max-h-[82vh] overflow-y-auto rounded-[2rem] border border-gold-500/30 bg-neutral-950/95 p-5 shadow-2xl shadow-black/60 backdrop-blur-2xl md:inset-x-auto md:bottom-6 md:right-6 md:top-24 md:w-[430px]">
+      <aside className="mb-6 min-w-0 rounded-[2rem] border border-gold-500/30 bg-neutral-950/95 p-4 shadow-2xl shadow-black/60 sm:p-5 xl:fixed xl:bottom-6 xl:right-6 xl:top-24 xl:z-[55] xl:mb-0 xl:w-[430px] xl:overflow-y-auto xl:overscroll-contain">
         <div className="flex items-start justify-between gap-4 border-b border-white/10 pb-4">
           <div>
             <div className="mb-2 text-[10px] font-black uppercase tracking-[0.24em] text-gold-500">
@@ -1425,7 +1453,7 @@ export default function AdminDashboard() {
           </div>
           <button
             onClick={handleClearTicketCart}
-            className="rounded-xl bg-white/5 p-2 text-neutral-400 transition-colors hover:text-red-400"
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-white/5 text-neutral-400 transition-colors hover:text-red-400"
             aria-label="Ocisti tiket"
           >
             <X size={18} />
@@ -1608,14 +1636,20 @@ export default function AdminDashboard() {
         {tipOptions.map((option) => <option key={option} value={option} />)}
       </datalist>
       {/* Sidebar */}
-      <aside className={`
-        fixed md:relative z-50 flex w-64 h-screen flex-col bg-black/90 backdrop-blur-xl border-r border-white/10 transition-transform duration-300
-        ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}
+      {isMobileMenuOpen && (
+        <button type="button" tabIndex={-1} aria-label="Zatvori admin navigaciju klikom izvan menija" onClick={() => setIsMobileMenuOpen(false)} className="fixed inset-0 z-[45] bg-black/55 md:hidden" />
+      )}
+      <aside id="admin-navigation" className={`
+        fixed inset-y-0 left-0 md:relative z-50 flex w-64 max-w-full h-dvh shrink-0 flex-col bg-black/90 backdrop-blur-xl border-r border-white/10 transition-transform duration-300
+        ${isMobileMenuOpen ? 'visible translate-x-0' : 'invisible -translate-x-full md:visible md:translate-x-0'}
       `}>
-        <div className="p-8 pb-4">
+        <div className="flex items-center justify-between gap-2 px-4 pb-4 pt-6 md:p-8 md:pb-4">
           <Link to="/" className="text-2xl font-display font-black tracking-tighter flex items-center gap-2">
             <span className="gold-text">ELITE</span> ADMIN
           </Link>
+          <button type="button" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-neutral-300 md:hidden" aria-label="Zatvori admin meni" onClick={() => { setIsMobileMenuOpen(false); mobileMenuButtonRef.current?.focus(); }}>
+            <X size={20} />
+          </button>
         </div>
 
         <nav className="min-h-0 flex-1 overflow-y-auto p-4 space-y-2 mt-4">
@@ -1659,8 +1693,13 @@ export default function AdminDashboard() {
         {/* Top Header */}
         <header className="sticky top-0 z-40 bg-neutral-950/85 backdrop-blur-xl border-b border-white/10 px-5 py-4 md:px-8 flex items-center justify-between">
             <button 
-              className="md:hidden p-2 text-neutral-400"
-              onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+              type="button"
+              ref={mobileMenuButtonRef}
+              className="flex h-11 w-11 items-center justify-center text-neutral-400 md:hidden"
+              aria-label="Otvori admin meni"
+              aria-expanded={isMobileMenuOpen}
+              aria-controls="admin-navigation"
+              onClick={() => { setShowNotifications(false); setIsMobileMenuOpen((open) => !open); }}
             >
               {isMobileMenuOpen ? <X /> : <Menu />}
             </button>
@@ -1668,6 +1707,9 @@ export default function AdminDashboard() {
                <div>
                  <button
                    type="button"
+                   ref={notificationButtonRef}
+                   aria-expanded={showNotifications}
+                   aria-controls="admin-notifications"
                    onClick={() => setShowNotifications((value) => !value)}
                    className="relative flex h-10 w-10 items-center justify-center rounded-2xl border border-white/10 bg-white/5 text-neutral-300 transition-all hover:border-gold-500/40 hover:text-gold-500"
                    aria-label="Admin obavestenja"
@@ -1681,12 +1723,12 @@ export default function AdminDashboard() {
                  </button>
 
                  {showNotifications && (
-                   <div className="absolute inset-x-4 top-full z-50 w-auto overflow-hidden rounded-3xl border border-white/10 bg-neutral-950 shadow-2xl md:left-auto md:right-8 md:w-80 md:max-w-[calc(100%-4rem)]">
+                   <div id="admin-notifications" className="absolute inset-x-4 top-full z-50 w-auto overflow-hidden rounded-3xl border border-white/10 bg-neutral-950 shadow-2xl md:left-auto md:right-8 md:w-80 md:max-w-[calc(100%-4rem)]">
                      <div className="border-b border-white/10 p-4">
                        <div className="text-sm font-black">Admin obavestenja</div>
                        <div className="text-[10px] uppercase tracking-widest text-neutral-500">{unreadNotifications.length} neprocitanih</div>
                      </div>
-                     <div className="max-h-96 overflow-y-auto p-3">
+                     <div className="max-h-[min(24rem,calc(100dvh-9rem))] overflow-y-auto overscroll-contain p-3">
                        {notifications.length === 0 ? (
                          <div className="p-4 text-sm text-neutral-500">Nema novih obavestenja.</div>
                        ) : notifications.slice(0, 8).map((notification) => (
@@ -1740,7 +1782,7 @@ export default function AdminDashboard() {
             </div>
         </header>
 
-        <div className={`p-8 transition-[padding] duration-300 ${ticketCart.length > 0 ? 'md:pr-[470px]' : ''}`}>
+        <div className={`px-4 py-5 transition-[padding] duration-300 sm:p-6 lg:p-8 ${ticketCart.length > 0 && (activeTab === 'matches' || activeTab === 'tips') ? 'xl:pr-[470px]' : ''}`}>
            <AnimatePresence mode="wait">
               {activeTab === 'overview' && (
                 <AdminOverview
@@ -1763,25 +1805,18 @@ export default function AdminDashboard() {
 
               {activeTab === 'users' && (
                  <motion.div key="users" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }}>
-                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-8">
-                       <h2 className="text-3xl font-display font-bold">Upravljanje korisnicima</h2>
-                       <div className="flex flex-wrap gap-2">
-                         {[
-                           { label: 'Svi', value: 'all' },
-                           { label: 'Pending', value: 'pending' },
-                           { label: 'Aktivni VIP', value: 'approved' },
-                           { label: 'Expired', value: 'expired' },
-                           { label: 'Blocked', value: 'blocked' },
-                           { label: 'Free', value: 'free' },
-                           { label: 'Silver', value: 'silver' },
-                           { label: 'Gold', value: 'gold' },
-                           { label: 'Elite', value: 'elite' },
-                         ].map((filterOption) => (
+                    <div className="flex min-w-0 flex-col lg:flex-row lg:items-center justify-between gap-4 mb-5 lg:mb-8">
+                       <h2 className="text-2xl lg:text-3xl font-display font-bold">Upravljanje korisnicima</h2>
+                       <select aria-label="Status korisnika" value={userStatusFilter} onChange={(event) => setUserStatusFilter(event.target.value as UserStatusFilter)} className="min-h-11 w-full rounded-xl border border-white/10 bg-neutral-950 px-3 text-base font-bold text-neutral-200 lg:hidden">
+                         {USER_STATUS_OPTIONS.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+                       </select>
+                       <div className="hidden flex-wrap gap-2 lg:flex">
+                         {USER_STATUS_OPTIONS.map((filterOption) => (
                            <button
                              key={filterOption.value}
                              type="button"
                              onClick={() => setUserStatusFilter(filterOption.value as UserStatusFilter)}
-                             className={`px-4 py-2 rounded-xl border text-[10px] font-black uppercase tracking-widest transition-all ${
+                             className={`min-w-0 rounded-xl border px-2 py-2 text-[9px] font-black uppercase tracking-wider transition-all sm:px-3 sm:text-[10px] sm:tracking-widest lg:px-4 ${
                                userStatusFilter === filterOption.value
                                  ? 'bg-gold-500 text-black border-gold-500'
                                  : 'bg-white/5 text-neutral-400 border-white/10 hover:border-gold-500/40'
@@ -1793,16 +1828,60 @@ export default function AdminDashboard() {
                        </div>
                     </div>
 
-                    <div className="glass mb-6 rounded-3xl border-white/5 p-4">
+                    <div className="glass mb-4 rounded-2xl border-white/5 p-3 sm:mb-6 sm:rounded-3xl sm:p-4">
                       <input
                         value={userSearch}
                         onChange={(event) => setUserSearch(event.target.value)}
-                        placeholder="Pretraga po emailu ili username..."
-                        className="w-full rounded-2xl border border-white/10 bg-black/40 px-4 py-3 text-sm font-bold text-neutral-200 outline-none transition-all placeholder:text-neutral-600 focus:border-gold-500/50"
+                        aria-label="Pretraga po emailu ili korisničkom imenu"
+                        placeholder="Email ili korisničko ime"
+                        className="w-full min-w-0 rounded-2xl border border-white/10 bg-black/40 px-4 py-3 text-base font-bold text-neutral-200 outline-none transition-all placeholder:text-neutral-600 focus:border-gold-500/50"
                       />
                     </div>
 
-                    <div aria-label="Korisnička tabela; pomerajte vodoravno za dodatne kolone" role="region" tabIndex={0} className="glass rounded-[2rem] overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold-500">
+                    <div className="space-y-3 lg:hidden">
+                      {filteredUsers.map((u) => (
+                        <article key={u.id} className="glass min-w-0 rounded-2xl border border-white/10 p-3 sm:p-4">
+                          <div className="min-w-0">
+                            <div className="min-w-0">
+                              <div className="[overflow-wrap:anywhere] text-sm font-bold leading-snug">{u.displayName || 'N/A'}</div>
+                              <div className="mt-1 [overflow-wrap:anywhere] text-xs font-semibold text-neutral-300">{u.email}</div>
+                              <div className="mt-1 [overflow-wrap:anywhere] text-[10px] text-neutral-600">ID: {u.id.slice(0, 8)}</div>
+                            </div>
+                            <div className="mt-2 flex flex-wrap gap-1.5">
+                              <span className={`inline-flex max-w-full whitespace-nowrap rounded-full border px-2 py-1 text-[9px] font-black uppercase tracking-wide ${u.emailVerified ? 'border-green-500/25 bg-green-500/10 text-green-400' : 'border-neutral-500/20 bg-neutral-500/10 text-neutral-400'}`}>{u.emailVerified ? 'VERIFIKOVAN' : 'NIJE VERIFIKOVAN'}</span>
+                              <span className={`inline-flex max-w-full whitespace-nowrap rounded-full border px-2 py-1 text-[9px] font-black uppercase tracking-wide ${getUserAccountClass(u)}`}>{getUserAccountLabel(u)}</span>
+                            </div>
+                          </div>
+                          <div className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 border-t border-white/5 pt-3 text-xs">
+                            <div><span className="block text-[9px] font-bold uppercase tracking-wider text-neutral-500">Paket</span><span className="font-bold text-neutral-200">{getUserPackageLabel(u)}</span>{u.selectedPlan && u.selectedPlan !== 'free' && !u.vipAccess && <span className="ml-1 text-[10px] text-blue-400">Zahtev: {u.selectedPlan}</span>}</div>
+                            <div><span className="block text-[9px] font-bold uppercase tracking-wider text-neutral-500">VIP pristup</span><span className="text-neutral-300">{u.vipAccess ? 'Aktivan' : 'Zaključan'}</span>{u.vipAccess && u.planDurationDays ? <span className="ml-1 text-[10px] text-neutral-500">· {u.planDurationDays} dana</span> : null}</div>
+                            <div className="min-w-0"><span className="block text-[9px] font-bold uppercase tracking-wider text-neutral-500">Registrovan</span><span className="break-words text-neutral-300">{u.registeredAt || '-'}</span></div>
+                            <div className="min-w-0"><span className="block text-[9px] font-bold uppercase tracking-wider text-neutral-500">VIP do</span><span className="break-words text-neutral-300">{u.membershipExpDate || '-'}</span></div>
+                          </div>
+                          <details className="mt-2 border-t border-white/5">
+                            <summary aria-label={`Akcije za ${u.displayName || u.email}`} className="min-h-11 rounded-lg py-3 text-xs font-bold text-gold-300">Akcije</summary>
+                          <label className="block text-[9px] font-bold uppercase tracking-wider text-neutral-500">Admin beleška<textarea defaultValue={u.adminNote || ''} onBlur={(event) => { if (event.target.value !== (u.adminNote || '')) handleUpdateAdminNote(u.id, event.target.value); }} className="mt-1 min-h-12 w-full min-w-0 rounded-xl border border-white/10 bg-black/30 p-2 text-base text-neutral-300 outline-none focus:border-gold-500/40 md:text-sm" placeholder="Beleška..." /></label>
+                          <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+                            <button disabled={u.emailVerified} onClick={() => handleVerifyUser(u)} className="rounded-xl bg-green-500/10 px-2 py-2 text-[9px] font-black uppercase leading-tight tracking-wide text-green-400 hover:bg-green-500/20 disabled:cursor-not-allowed disabled:opacity-35">Verifikuj nalog</button>
+                            <button onClick={() => handleSetFreeUser(u)} className="rounded-xl bg-white/5 px-2 py-2 text-[9px] font-black uppercase tracking-wide text-neutral-300 hover:bg-white/10">Free</button>
+                            <button onClick={() => handleUpdateUserStatus(u.id, MembershipStatus.APPROVED)} className="rounded-xl bg-green-500/10 px-2 py-2 text-[9px] font-black uppercase tracking-wide text-green-400 hover:bg-green-500/20">Odobri VIP</button>
+                            <button onClick={() => handleRemoveVip(u)} className="rounded-xl bg-orange-500/10 px-2 py-2 text-[9px] font-black uppercase tracking-wide text-orange-300 hover:bg-orange-500/20">Ukini VIP</button>
+                            <button onClick={() => handleActivateUserPlan(u, 'silver_7')} className="rounded-xl bg-gold-500/10 px-2 py-2 text-[9px] font-black uppercase tracking-wide text-gold-400 hover:bg-gold-500/20">Silver 7</button>
+                            <button onClick={() => handleActivateUserPlan(u, 'gold_30')} className="rounded-xl bg-gold-500/10 px-2 py-2 text-[9px] font-black uppercase tracking-wide text-gold-400 hover:bg-gold-500/20">Gold 30</button>
+                            <button onClick={() => handleActivateUserPlan(u, 'elite_90')} className="rounded-xl bg-gold-500/10 px-2 py-2 text-[9px] font-black uppercase tracking-wide text-gold-400 hover:bg-gold-500/20">Elite 90</button>
+                            <button onClick={() => handleExtendUser(u, 7)} className="rounded-xl bg-white/5 px-2 py-2 text-[9px] font-black uppercase tracking-wide text-neutral-300 hover:bg-white/10">+7 dana</button>
+                            <button onClick={() => handleExtendUser(u, 30)} className="rounded-xl bg-white/5 px-2 py-2 text-[9px] font-black uppercase tracking-wide text-neutral-300 hover:bg-white/10">+30 dana</button>
+                            <button onClick={() => handleExtendUser(u, 90)} className="rounded-xl bg-white/5 px-2 py-2 text-[9px] font-black uppercase tracking-wide text-neutral-300 hover:bg-white/10">+90 dana</button>
+                            {u.accountStatus === 'blocked' || u.membershipStatus === MembershipStatus.BLOCKED ? <button onClick={() => handleUnblockUser(u.id)} className="rounded-xl bg-green-500/10 px-2 py-2 text-[9px] font-black uppercase tracking-wide text-green-400 hover:bg-green-500/20">Odblokiraj</button> : <button onClick={() => handleUpdateUserStatus(u.id, MembershipStatus.BLOCKED)} className="rounded-xl bg-red-500/10 px-2 py-2 text-[9px] font-black uppercase tracking-wide text-red-400 hover:bg-red-500/20">Blokiraj</button>}
+                            <button onClick={() => handleDeleteUser(u.id)} className="rounded-xl bg-white/5 px-2 py-2 text-[9px] font-black uppercase tracking-wide text-neutral-500 hover:text-red-400">Obriši</button>
+                          </div>
+                          </details>
+                        </article>
+                      ))}
+                      {filteredUsers.length === 0 && <p className="glass rounded-2xl p-8 text-center text-sm font-bold text-neutral-500">Nema korisnika za izabrani filter.</p>}
+                    </div>
+
+                    <div aria-label="Korisnička tabela; pomerajte vodoravno za dodatne kolone" role="region" tabIndex={0} className="glass hidden rounded-[2rem] overflow-x-auto focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold-500 lg:block">
                        <table className="w-full text-left border-collapse">
                           <thead>
                              <tr className="bg-white/5 text-[10px] text-neutral-500 uppercase font-black tracking-widest">
@@ -2006,7 +2085,7 @@ export default function AdminDashboard() {
                               {resultTipMatch.homeScore} - {resultTipMatch.awayScore}
                             </p>
                           </div>
-                          <button onClick={() => setResultTipMatch(null)} className="p-2 bg-white/5 rounded-xl hover:text-red-500 transition-colors">
+                          <button type="button" aria-label="Zatvori unos rezultata" onClick={() => setResultTipMatch(null)} className="flex h-11 w-11 shrink-0 items-center justify-center bg-white/5 rounded-xl hover:text-red-500 transition-colors">
                             <X size={18} />
                           </button>
                         </div>
@@ -2217,7 +2296,7 @@ export default function AdminDashboard() {
                           key={filterOption.value}
                           type="button"
                           onClick={() => setTipPublicationFilter(filterOption.value as TipPublicationFilter)}
-                          className={`px-4 py-2 rounded-xl border text-[10px] font-black uppercase tracking-widest transition-all ${
+                          className={`min-w-0 rounded-xl border px-2 py-2 text-[9px] font-black uppercase tracking-wider transition-all sm:px-3 sm:text-[10px] sm:tracking-widest lg:px-4 ${
                             tipPublicationFilter === filterOption.value
                               ? 'bg-gold-500 text-black border-gold-500'
                               : 'bg-white/5 text-neutral-400 border-white/10 hover:border-gold-500/40'
@@ -2305,7 +2384,7 @@ export default function AdminDashboard() {
                               {resultTipMatch.homeScore} - {resultTipMatch.awayScore}
                             </p>
                           </div>
-                          <button onClick={() => setResultTipMatch(null)} className="p-2 bg-white/5 rounded-xl hover:text-red-500 transition-colors">
+                          <button type="button" aria-label="Zatvori unos rezultata" onClick={() => setResultTipMatch(null)} className="flex h-11 w-11 shrink-0 items-center justify-center bg-white/5 rounded-xl hover:text-red-500 transition-colors">
                             <X size={18} />
                           </button>
                         </div>
