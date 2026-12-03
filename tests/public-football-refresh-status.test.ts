@@ -56,8 +56,7 @@ test('diagnostics distinguish stale, partial, fallback, unverified and unavailab
 test('administrator endpoint does not read diagnostics for guest or regular user, or on POST',async()=>{
   let reads=0;
   const report=await readPublicFootballDiagnostics(read(record(48)),now);
-  const authorize=async(req:any,opts?:{requireVerifiedEmail?:boolean})=>{
-    assert.equal(opts?.requireVerifiedEmail,true);
+  const authorize=async(req:any)=>{
     return req.headers.authorization==='local-admin-test';
   };
   const handler=createAnalyticsHandler(authorize,undefined,undefined,undefined,undefined,async()=>{reads++;return report;});
@@ -87,9 +86,9 @@ test('the admin diagnostics policy also requires provider-verified email',async(
       ? new Response(JSON.stringify({users:[{localId:'test-user',email:'e2e-admin@example.test',emailVerified:verified}]}))
       : new Response(JSON.stringify({fields:{role:{stringValue:'admin'}}}));
     const req={headers:{authorization:'Bearer local-test-token'}} as any;
-    assert.equal(await isAdminRequest(req,{requireVerifiedEmail:true}),false);
+    assert.equal(await isAdminRequest(req),false);
     verified=true;
-    assert.equal(await isAdminRequest(req,{requireVerifiedEmail:true}),true);
+    assert.equal(await isAdminRequest(req),true);
   }finally{globalThis.fetch=previousFetch;}
 });
 

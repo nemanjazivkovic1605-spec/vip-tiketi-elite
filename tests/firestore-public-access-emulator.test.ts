@@ -52,6 +52,21 @@ test('Firestore emulator permits public FREE and Safe Pick projections but prote
     email_verified: true,
   }).firestore();
   await assertSucceeds(adminDb.doc('publicSafePicks/safe-1').get());
+
+  await environment.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await db.doc('admins/test-registry-entry').set({ label: 'Administrator registry test fixture' });
+    await db.doc('users/role-admin').set({ role: 'admin', status: 'active' });
+    await db.doc('users/role-blocked').set({ role: 'admin', status: 'active', accountStatus: 'blocked' });
+  });
+  const registryEntry = 'admins/test-registry-entry';
+  const roleDb = environment.authenticatedContext('role-admin', { email_verified: true }).firestore();
+  const blockedDb = environment.authenticatedContext('role-blocked', { email_verified: true }).firestore();
+  await assertSucceeds(adminDb.doc(registryEntry).get());
+  await assertSucceeds(roleDb.doc(registryEntry).get());
+  await assertFails(regularDb.doc(registryEntry).get());
+  await assertFails(blockedDb.doc(registryEntry).get());
+
 });
 
 after(async () => {

@@ -31,6 +31,7 @@ import MatchAnalysisDetail, {
 } from "../../components/admin/analytics/MatchAnalysisDetail";
 import AnalyticsWorkspace from "../../components/admin/analytics/AnalyticsWorkspace";
 import AnalyticsMatchTable from "../../components/admin/analytics/AnalyticsMatchTable";
+import DailyPublicationStatus from "../../components/admin/analytics/DailyPublicationStatus";
 
 type FixtureSummary = {
   match: AnalyticsMatch;
@@ -356,6 +357,7 @@ export default function FootballAnalytics() {
             {message}
           </p>
         )}
+        {environment === "real" && <DailyPublicationStatus />}
         <section aria-label="Stanje javnog rasporeda" className="space-y-1 rounded-lg border border-white/15 p-4 text-sm">
           <h2 className="font-semibold">Stanje javnog rasporeda</h2>
           {publicDiagnostics ? (

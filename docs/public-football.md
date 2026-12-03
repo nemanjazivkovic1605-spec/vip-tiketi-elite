@@ -147,3 +147,26 @@ Attribution je vidljiv u footer-u. Logotipi timova nisu preuzimani jer nisu
 obuhvaceni ovom dozvolom. Nema automatskog preuzimanja Football-Data.co.uk
 arhive ili njenog javnog redistribuiranja. Pokrivenost nije predstavljena kao
 kompletna i ne ukljucuje izmisljene rezultate za nedostajuce lige.
+
+## Dijagnostika automatizacije (bez upisa)
+
+- GitHub Actions kolektor iz `.github/workflows/football-data-collector.yml`
+  na kartici **Summary** prikazuje razlog režima i ishod. `schedule-disabled`
+  znači da zakazana automatizacija nije uključena, a `manual-dry-run` da ručno
+  pokretanje nije potvrdilo upis. `dry-run-ready` i `dry-run-blocked` nikada ne
+  menjaju snapshot. `already-verified` znači da postoji već potvrđen rezultat,
+  ne da je izvršen novi upis. Samo `written-complete` i `written-partial`
+  predstavljaju upis proveren ponovnim čitanjem.
+- Za svež raspored potreban je ažuran, dozvoljen izvor i nepromenjene provere
+  skorih završenih rezultata i proverljivih predstojećih mečeva. Uključivanje
+  prekidača ne rešava zastareo ili nedostupan izvor. Kolektor i dalje koristi
+  isključivo OpenFootball, uz postojeću serversku allowlist politiku.
+- **Admin → Dnevni raspored → Stanje dnevne FREE objave** nudi proveru za danas.
+  `GET /api/daily-picks?mode=publication-status&date=YYYY-MM-DD` je privatna,
+  read-only provera za verifikovanog administratora, ne za cron. Ne pokreće
+  objavu. Podrazumevani datum je danas u Srbiji. Vraća broj pregledanih
+  dostupnih FREE projekcija za datum meča (ne broj stavki trenutno renderovanih
+  u javnom prikazu), koliko ima potvrđen timestamp, i najnovije zabeleženo
+  vreme objave, odvojeno za automatizaciju. `null` nije dokaz da nije bilo
+  objave; znači da u uzorku nema potvrđenog vremena. `truncated: true` označava
+  parcijalni uzorak. Bez analiza, identiteta, operativnih ključeva ili VIP sadržaja.

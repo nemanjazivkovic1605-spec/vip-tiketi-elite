@@ -1,0 +1,50 @@
+name: App quality
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/app-quality.yml'
+      - '.firebaserc'
+      - '.vercelignore'
+      - 'api/**'
+      - 'data/**'
+      - 'public/**'
+      - 'scripts/**'
+      - 'server/**'
+      - 'src/**'
+      - 'tests/**'
+      - 'firebase*.json'
+      - 'firestore.*'
+      - 'index.html'
+      - 'metadata.json'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'tsconfig*.json'
+      - 'vercel.json'
+      - 'vite.config.ts'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-quality-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck:api
+      - run: npm test
+      - run: npm run build

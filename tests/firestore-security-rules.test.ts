@@ -51,3 +51,14 @@ test('user-created admin notifications use fixed identities and match an atomic 
   assert.match(service, /adminNotifications', `registration_\$\{firebaseUser\.uid\}`/);
   assert.match(service, /adminNotifications', `vip_\$\{user\.id\}_\$\{plan\.id\}`/);
 });
+
+test('privileged rules require an active verified identity consistently', () => {
+  const admin = rules.match(/function isAdmin\(\) \{([\s\S]*?)\n    \}/)?.[1];
+  assert.ok(admin);
+  assert.match(admin, /token\.get\('email_verified', false\) == true/);
+  assert.match(admin, /!isBlocked\(\)/);
+  const vip = rules.match(/function hasVipAccess\(\) \{([\s\S]*?)\n    \}/)?.[1];
+  assert.ok(vip);
+  assert.doesNotMatch(vip, /\.role|hasAdminRole/);
+  assert.match(vip, /currentUser\(\)\.vipApproved == true/);
+});

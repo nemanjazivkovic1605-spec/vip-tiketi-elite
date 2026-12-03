@@ -2,14 +2,14 @@ import { MembershipStatus, type User } from '../types';
 
 export const hasVerifiedEmailAccess = (user: User | null) => {
   if (!user) return false;
-  return user.isAdmin || user.emailVerified === true;
+  return user.emailVerified === true;
 };
 
 export const hasActiveVipAccess = (user: User | null) => {
   if (!user) return false;
-  if (user.isAdmin) return true;
   if (!hasVerifiedEmailAccess(user)) return false;
   if (user.accountStatus === 'blocked' || user.status === 'blocked') return false;
+  if (user.isAdmin) return true;
   if (user.vipApproved !== true || user.vipAccess !== true || user.membershipStatus !== MembershipStatus.APPROVED) return false;
   const expiry = user.vipExpiresAt || user.vip_expires_at;
   if (!expiry) return false;
@@ -18,7 +18,8 @@ export const hasActiveVipAccess = (user: User | null) => {
 };
 
 export const getUserAccess = (user: User | null) => {
-  const isAdmin = user?.isAdmin === true;
+  const isAdmin = user?.isAdmin === true && user.emailVerified === true &&
+    user.accountStatus !== 'blocked' && user.status !== 'blocked';
   const isVerified = hasVerifiedEmailAccess(user);
   const canAccessVip = hasActiveVipAccess(user);
   const canAccessFree = Boolean(user && isVerified && user.accountStatus !== 'blocked' && user.status !== 'blocked');

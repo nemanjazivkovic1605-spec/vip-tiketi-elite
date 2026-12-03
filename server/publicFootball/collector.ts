@@ -1,3 +1,4 @@
+import { publicCollectorRunMode } from './collectorRun.js';
 import { ENGLISH_PYRAMID, englishLeague } from '../footballAnalytics/englishPyramid.js';
 import { hashId, nameKey } from '../footballAnalytics/normalization.js';
 import { addDays, localDate } from '../sportsApi.js';
@@ -19,9 +20,8 @@ export function shouldWritePublicCollector(
   manualConfirmation: string | undefined,
   dailyAutomationEnabled: string | undefined,
 ) {
-  if (eventName === 'schedule') return dailyAutomationEnabled === 'true';
-  if (eventName === 'workflow_dispatch') return manualConfirmation === 'true';
-  return false;
+  const mode = publicCollectorRunMode(eventName, manualConfirmation, dailyAutomationEnabled);
+  return mode === 'scheduled-write' || mode === 'confirmed-write';
 }
 
 export type CollectorDataset = { name: string; state: 'available' | 'unavailable' | 'error'; records: MatchObservation[]; reason?: string };

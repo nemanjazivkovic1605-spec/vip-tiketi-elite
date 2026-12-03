@@ -79,7 +79,7 @@ export const createAnalyticsHandler =
     if (action === 'public-sync-status' || action === 'public-sync-ingest')
       return collectorHandler(request, response, action);
     const scheduled = action === "sync" && cron(request);
-    if (!scheduled && !(await authorize(request, { requireVerifiedEmail: action === 'public-diagnostics' })))
+    if (!scheduled && !(await authorize(request)))
       return send(response, 403, {
         error: "Ovaj analizator je dostupan samo administratoru.",
       });

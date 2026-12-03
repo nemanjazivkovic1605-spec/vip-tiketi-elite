@@ -13,24 +13,30 @@ service cloud.firestore {
     function hasAdminRole() {
       return isSignedIn() &&
         exists(userPath(request.auth.uid)) &&
-        get(userPath(request.auth.uid)).data.role == 'admin';
+        currentUser().get('role', '') == 'admin';
+    }
+
+    function hasTrustedAdminEmail() {
+      return isSignedIn() &&
+        request.auth.token.get('email', '').lower() == 'nemanjazivkovic1605@gmail.com';
     }
 
     function isAdmin() {
-      return isSignedIn() && (
-        request.auth.token.email == 'nemanjazivkovic1605@gmail.com' ||
-        hasAdminRole()
-      );
+      return isSignedIn() &&
+        request.auth.token.get('email_verified', false) == true &&
+        !isBlocked() &&
+        (hasTrustedAdminEmail() || hasAdminRole());
     }
 
     function hasVerifiedEmail() {
-      return isAdmin() || (
-        isSignedIn() && !isBlocked() && (
-          request.auth.token.email_verified == true ||
-          (
-            exists(userPath(request.auth.uid)) &&
-            get(userPath(request.auth.uid)).data.emailVerified == true
-          )
+      return isSignedIn() && !isBlocked() && (
+        request.auth.token.get('email_verified', false) == true ||
+        (
+          !hasTrustedAdminEmail() &&
+          !hasAdminRole() &&
+          exists(userPath(request.auth.uid)) &&
+          currentUser().get('isAdmin', false) != true &&
+          currentUser().get('emailVerified', false) == true
         )
       );
     }
@@ -48,18 +54,13 @@ service cloud.firestore {
 
     function hasVipAccess() {
       return isAdmin() || (
-        (
-          hasVerifiedEmail() &&
-          currentUser().role == 'admin'
-        ) ||
-        (
-          hasVerifiedEmail() &&
-          currentUser().vipApproved == true &&
-          currentUser().vipAccess == true &&
-          currentUser().membershipStatus == 'approved' &&
-          currentUser().status == 'active' &&
-          currentUser().vipExpiresAt > request.time
-        )
+        hasVerifiedEmail() &&
+        exists(userPath(request.auth.uid)) &&
+        currentUser().vipApproved == true &&
+        currentUser().vipAccess == true &&
+        currentUser().membershipStatus == 'approved' &&
+        currentUser().status == 'active' &&
+        currentUser().vipExpiresAt > request.time
       );
     }
 

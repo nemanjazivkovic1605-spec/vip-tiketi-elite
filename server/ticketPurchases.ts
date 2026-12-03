@@ -34,7 +34,7 @@ export const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value));
 export const assertPurchaseActor = (actor: PurchaseActor) => {
   if (!actor.uid) throw new TicketPurchaseError('Potrebna je prijava.', 401);
   if (actor.blocked) throw new TicketPurchaseError('Nalog je blokiran.', 403);
-  if (!actor.emailVerified && !actor.isAdmin) throw new TicketPurchaseError('Potvrdite email adresu pre kupovine.', 403);
+  if (!actor.emailVerified) throw new TicketPurchaseError('Potvrdite email adresu pre kupovine.', 403);
 };
 const assertAdmin = (actor: PurchaseActor) => {
   assertPurchaseActor(actor);

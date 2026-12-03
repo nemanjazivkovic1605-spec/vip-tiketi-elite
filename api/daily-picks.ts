@@ -7,18 +7,25 @@ import { addDays, localDate, numberSetting, validDate } from '../server/sportsAp
 import { loadAdminDailyProposals } from '../server/dailyProposalProvider.js';
 import { saveDailyProposals } from '../server/dailyProposalsStore.js';
 import { runProductPublication } from '../server/productAutomation.js';
+import { dailyPublicationStatusHandler } from '../server/dailyPublicationStatus.js';
 
 export const maxDuration = 300;
 
 export default async function handler(request: IncomingMessage, response: ServerResponse) {
   response.setHeader('Cache-Control', 'no-store');
   if (!['GET', 'POST'].includes(request.method || '')) return sendJson(response, 405, { error: 'Method not allowed.' });
+  const url = new URL(request.url || '/', 'https://eliteviptips.com');
+  const modes = url.searchParams.getAll('mode');
+  // Status has a separate gate; it cannot reach cron, providers, or writes.
+  if (modes.includes('publication-status')) {
+    if (modes.length !== 1) return sendJson(response, 400, { error: 'Izaberite samo jedan režim.' });
+    return dailyPublicationStatusHandler(request, response);
+  }
   const cronRequest = isCronRequest(request);
   const adminRequest = request.method === 'POST' && await isAdminRequest(request);
   if (!cronRequest && !adminRequest) {
     return sendJson(response, 403, { error: 'Potrebna je cron ili administratorska autorizacija.' });
   }
-  const url = new URL(request.url || '/', 'https://eliteviptips.com');
   if (url.searchParams.get('mode') === 'proposals' && !adminRequest) return sendJson(response, 403, { error: 'Predloge moze povuci samo administrator.' });
   const requestedDate = url.searchParams.get('date');
   const today = localDate();

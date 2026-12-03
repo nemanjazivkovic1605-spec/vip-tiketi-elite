@@ -8,9 +8,9 @@ export function useAuth() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const unsubscribe = authService.onUserChanged((firebaseUser) => {
+    const unsubscribe = authService.onUserChanged((firebaseUser, profilePending = false) => {
       setUser(firebaseUser);
-      setLoading(false);
+      setLoading(profilePending);
     });
 
     return unsubscribe;

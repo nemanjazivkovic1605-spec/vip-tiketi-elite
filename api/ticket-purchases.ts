@@ -5,6 +5,7 @@ import { initAdminDb } from '../server/worldCupAutomation.js';
 import { assertPurchaseActor, readAdminTicketPurchases, readTicketPurchases, requestTicketPurchase, setTicketPurchaseStatus,
   TicketPurchaseError, type PurchaseActor } from '../server/ticketPurchases.js';
 import { readGuestTicketPurchase, requestGuestTicketPurchase } from '../server/guestTicketPurchases.js';
+import { hasVerifiedAdminIdentity } from '../src/utils/adminIdentity.js';
 import { readBearerToken } from '../server/http/bearerToken.js';
 
 async function identify(request: IncomingMessage, db: Firestore): Promise<PurchaseActor> {
@@ -17,7 +18,7 @@ async function identify(request: IncomingMessage, db: Firestore): Promise<Purcha
   const data = profile.data();
   const actor: PurchaseActor = {
     uid: token.uid, email: token.email || '', emailVerified: token.email_verified === true,
-    isAdmin: token.email?.toLowerCase() === 'nemanjazivkovic1605@gmail.com' || data?.role === 'admin',
+    isAdmin: hasVerifiedAdminIdentity({ email: token.email, emailVerified: token.email_verified }, data),
     blocked: !profile.exists || data?.status === 'blocked' || data?.accountStatus === 'blocked',
   };
   assertPurchaseActor(actor);

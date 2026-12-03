@@ -1,3 +1,4 @@
+import { hasVerifiedAdminIdentity, isTrustedAdminEmail } from '../utils/adminIdentity';
 import {
   createUserWithEmailAndPassword,
   onAuthStateChanged,
@@ -30,7 +31,6 @@ import { sendWelcomeEmail } from './welcomeEmailService';
 import { resendEmailService } from './resendEmailService';
 import { withTimeout } from '../utils/async';
 
-const TRUSTED_ADMIN_EMAILS = ['nemanjazivkovic1605@gmail.com'];
 const AUTH_REQUEST_TIMEOUT_MS = 12000;
 const ADMIN_NOTIFICATION_READ_STORAGE_PREFIX = 'elite-admin-notification-reads';
 
@@ -113,8 +113,7 @@ const storeNotificationReadReceipt = (notificationId: string, receipt: Notificat
   window.localStorage.setItem(getNotificationReadStorageKey(), JSON.stringify(receipts));
 };
 
-export const isTrustedAdminEmail = (email?: string | null) =>
-  TRUSTED_ADMIN_EMAILS.includes(normalizeEmail(email));
+export { isTrustedAdminEmail };
 
 export const getPlanById = (planId?: string | null): VipPackage =>
   VIP_PACKAGES.find((plan) => plan.id === planId) || VIP_PACKAGES.find((plan) => plan.id === 'free') || VIP_PACKAGES[0];
@@ -176,14 +175,17 @@ const getMembershipStatus = (data: DocumentData, isAdmin: boolean, vipExpiresAt?
   return rawMembership as MembershipStatus;
 };
 
-const mapUserDoc = (firebaseUser: FirebaseUser | null, data: DocumentData, uid: string): User => {
+const mapUserDoc = (firebaseUser: FirebaseUser | null, data: DocumentData, uid: string, profileLoaded = true): User => {
   const email = normalizeEmail(data.email || firebaseUser?.email);
   const vipExpiresAt = getVipExpiresAt(data);
   const createdAt = toIsoString(data.createdAt) || new Date().toISOString();
-  const role = data.role === 'admin' || data.isAdmin === true || isTrustedAdminEmail(email) ? 'admin' : 'user';
-  const isAdmin = role === 'admin';
+  const isAdmin = profileLoaded && firebaseUser !== null && hasVerifiedAdminIdentity(firebaseUser, data);
+  // Admin listings may display the stored role without turning a listed record into an authorized session.
+  const role = isAdmin || (firebaseUser === null && data.role === 'admin') ? 'admin' : 'user';
   const accountStatus = data.status === 'blocked' || data.accountStatus === 'blocked' ? 'blocked' : 'active';
-  const emailVerified = isAdmin || firebaseUser?.emailVerified === true || data.emailVerified === true || data.verified === true;
+  const hasStoredAdminIdentity = data.role === 'admin' || data.isAdmin === true || isTrustedAdminEmail(firebaseUser?.email);
+  const emailVerified = firebaseUser?.emailVerified === true ||
+    ((!hasStoredAdminIdentity || firebaseUser === null) && (data.emailVerified === true || data.verified === true));
   const rawMembership = getMembershipStatus(data, isAdmin, vipExpiresAt);
   const hasActiveVipEntitlement = accountStatus === 'active'
     && (data.vipApproved === true || data.vipAccess === true)
@@ -250,7 +252,7 @@ const getFreePlanPayload = () => {
 
 const initialUserPayload = (firebaseUser: FirebaseUser, displayName?: string) => {
   const email = normalizeEmail(firebaseUser.email);
-  const isAdmin = isTrustedAdminEmail(email);
+  const isAdmin = hasVerifiedAdminIdentity(firebaseUser);
   const plan = getPlanById(isAdmin ? ADMIN_PLAN_ID : 'free');
   return {
     uid: firebaseUser.uid, email, displayName: displayName?.trim() || firebaseUser.displayName || email.split('@')[0],
@@ -258,7 +260,7 @@ const initialUserPayload = (firebaseUser: FirebaseUser, displayName?: string) =>
     role: isAdmin ? 'admin' : 'user', isAdmin, status: 'active', accountStatus: 'active',
     membershipStatus: isAdmin ? MembershipStatus.APPROVED : MembershipStatus.FREE,
     plan: plan.id, vipAccess: isAdmin, vipApproved: isAdmin, vipStatus: isAdmin ? 'approved' : 'inactive',
-    approved: isAdmin, emailVerified: isAdmin || firebaseUser.emailVerified,
+    approved: isAdmin, emailVerified: firebaseUser.emailVerified,
     vipExpiresAt: isAdmin ? getExpiryDate(3650) : null, vip_expires_at: isAdmin ? getExpiryDate(3650) : null,
     approvedAt: isAdmin ? serverTimestamp() : null, approvedBy: isAdmin ? email : null,
     adminNote: '', createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
@@ -289,9 +291,11 @@ const ensureUserDocument = async (firebaseUser: FirebaseUser): Promise<User> => 
     // Recovery is called only by an explicit login/refresh action, never by a page read.
     await createUserProfile(firebaseUser);
     const recovered = await getDoc(userRef);
-    return mapUserDoc(firebaseUser, recovered.data() || {}, firebaseUser.uid);
+    return mapUserDoc(firebaseUser, recovered.data() || {}, firebaseUser.uid,
+      !recovered.metadata.fromCache && !recovered.metadata.hasPendingWrites);
   }
-  return mapUserDoc(firebaseUser, snapshot.data() || {}, firebaseUser.uid);
+  return mapUserDoc(firebaseUser, snapshot.data() || {}, firebaseUser.uid,
+    !snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites);
 };
 
 let hydratingUserId = '';
@@ -312,32 +316,55 @@ const hydrateUserDocument = (firebaseUser: FirebaseUser) => {
   return hydratingUserPromise;
 };
 
-const userSubscribers = new Set<(user: User | null) => void>();
+type UserStateListener = (user: User | null, profilePending: boolean) => void;
+const userSubscribers = new Set<UserStateListener>();
 let stopAuthListener: (() => void) | undefined;
 let stopProfileListener: (() => void) | undefined;
+let profileTimeout: ReturnType<typeof setTimeout> | undefined;
 let currentUserState: User | null | undefined;
-const emitUser = (user: User | null) => {
+let currentProfilePending = false;
+
+const clearProfileTimeout = () => {
+  if (profileTimeout !== undefined) clearTimeout(profileTimeout);
+  profileTimeout = undefined;
+};
+
+const emitUser = (user: User | null, profilePending = false) => {
   currentUserState = user;
-  userSubscribers.forEach((subscriber) => subscriber(user));
+  currentProfilePending = profilePending;
+  userSubscribers.forEach((subscriber) => subscriber(user, profilePending));
 };
 
 export const authService = {
-  onUserChanged: (callback: (user: User | null) => void) => {
+  onUserChanged: (callback: UserStateListener) => {
     userSubscribers.add(callback);
-    if (currentUserState !== undefined) callback(currentUserState);
+    if (currentUserState !== undefined) callback(currentUserState, currentProfilePending);
     if (!stopAuthListener) stopAuthListener = onAuthStateChanged(auth, (firebaseUser) => {
       stopProfileListener?.();
       stopProfileListener = undefined;
+      clearProfileTimeout();
       if (!firebaseUser) {
         emitUser(null);
         return;
       }
 
-      emitUser(mapUserDoc(firebaseUser, {}, firebaseUser.uid));
-      stopProfileListener = onSnapshot(doc(db, 'users', firebaseUser.uid), (snapshot) => {
-        if (auth.currentUser?.uid === firebaseUser.uid) emitUser(mapUserDoc(firebaseUser, snapshot.data() || {}, firebaseUser.uid));
+      // Wait for an authoritative profile before resolving admin route access. Do not grant admin
+      // from the pending/cache-only session, and fail closed rather than loading indefinitely.
+      const pendingUser = mapUserDoc(firebaseUser, {}, firebaseUser.uid, false);
+      const isSameSession = () => auth.currentUser?.uid === firebaseUser.uid;
+      emitUser(pendingUser, true);
+      profileTimeout = setTimeout(() => {
+        if (isSameSession()) emitUser(pendingUser);
+      }, AUTH_REQUEST_TIMEOUT_MS);
+      stopProfileListener = onSnapshot(doc(db, 'users', firebaseUser.uid), { includeMetadataChanges: true }, (snapshot) => {
+        if (!isSameSession() || snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
+        clearProfileTimeout();
+        emitUser(mapUserDoc(firebaseUser, snapshot.data() || {}, firebaseUser.uid));
       }, (error) => {
+        if (!isSameSession()) return;
+        clearProfileTimeout();
         console.error('Firebase user profile error:', error);
+        emitUser(pendingUser);
       });
     });
     return () => {
@@ -345,8 +372,10 @@ export const authService = {
       if (!userSubscribers.size) {
         stopAuthListener?.();
         stopProfileListener?.();
+        clearProfileTimeout();
         stopAuthListener = stopProfileListener = undefined;
         currentUserState = undefined;
+        currentProfilePending = false;
       }
     };
   },
@@ -382,7 +411,7 @@ export const authService = {
     }
 
     const normalizedEmail = normalizeEmail(credential.user.email);
-    const isAdmin = isTrustedAdminEmail(normalizedEmail);
+    const isAdmin = hasVerifiedAdminIdentity(credential.user);
     const activePlan = getPlanById(isAdmin ? ADMIN_PLAN_ID : 'free');
     let payload;
     try {

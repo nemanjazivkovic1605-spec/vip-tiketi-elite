@@ -1,16 +1,13 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import firebaseConfig from '../../firebase-applet-config.json' with { type: 'json' };
-import { readBearerToken } from '../http/bearerToken.js';
+import { readVerifiedAdminIdentity } from '../adminAuth.js';
 import { getConfiguredSportsProviderIds, getEnrichedMatchStats, type EnrichedMatchStats } from '../../src/services/sportsData/sportsDataProvider.js';
 import { type AnalysisRequest } from './analysisPrompts.js';
 import { GeminiAnalysisError, generateProtectedSportsAnalysis } from './geminiAnalysis.js';
 
 type ApiRequest = IncomingMessage & { body?: unknown };
-type AuthenticatedUser = { uid: string; email: string; emailVerified: boolean };
 class RequestBodyError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
 }
-const TRUSTED_ADMIN_EMAILS = new Set(['nemanjazivkovic1605@gmail.com']);
 const normalizeText = (value: unknown) => typeof value === 'string' ? value.trim() : '';
 
 export const parseAnalysisRequest = (body: unknown): AnalysisRequest | null => {
@@ -66,35 +63,8 @@ const sendJson = (response: ServerResponse, status: number, data: unknown) => {
   response.end(JSON.stringify(data));
 };
 
-const verifyFirebaseUser = async (authorization?: string): Promise<AuthenticatedUser | null> => {
-  const token = readBearerToken(authorization);
-  if (!token) return null;
-  const authResponse = await fetch(
-    `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebaseConfig.apiKey)}`,
-    {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ idToken: token }), signal: AbortSignal.timeout(6000),
-    },
-  );
-  if (!authResponse.ok) return null;
-  const authData = await authResponse.json() as { users?: Array<{ localId?: string; email?: string; emailVerified?: boolean }> };
-  const user = authData.users?.[0];
-  if (!user?.localId || !user.email) return null;
-  if (TRUSTED_ADMIN_EMAILS.has(user.email.toLowerCase())) {
-    return { uid: user.localId, email: user.email, emailVerified: user.emailVerified === true };
-  }
-  const userDoc = await fetch(
-    `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents/users/${user.localId}`,
-    { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(6000) },
-  );
-  if (!userDoc.ok) return null;
-  const profile = await userDoc.json() as { fields?: { role?: { stringValue?: string }; isAdmin?: { booleanValue?: boolean } } };
-  const isAdmin = profile.fields?.role?.stringValue === 'admin' || profile.fields?.isAdmin?.booleanValue === true;
-  return isAdmin ? { uid: user.localId, email: user.email, emailVerified: user.emailVerified === true } : null;
-};
-
 export function createDailyAnalysisHandler(dependencies = {
-  verifyFirebaseUser, getConfiguredSportsProviderIds, getEnrichedMatchStats, generateProtectedSportsAnalysis,
+  verifyFirebaseUser: readVerifiedAdminIdentity, getConfiguredSportsProviderIds, getEnrichedMatchStats, generateProtectedSportsAnalysis,
 }, getNow = Date.now) {
   const counts = new Map<string, { count: number; resetAt: number }>();
   const lastRequest = new Map<string, number>();
@@ -102,7 +72,7 @@ export function createDailyAnalysisHandler(dependencies = {
     if (request.method !== 'POST') { sendJson(response, 405, { error: 'Method not allowed.' }); return; }
     try {
       const user = await dependencies.verifyFirebaseUser(request.headers.authorization);
-      if (!user) { sendJson(response, 403, { error: 'Admin authorization required.' }); return; }
+      if (!user?.emailVerified) { sendJson(response, 403, { error: 'Admin authorization required.' }); return; }
       let body: unknown;
       try { body = await readBody(request); }
       catch (error) {
