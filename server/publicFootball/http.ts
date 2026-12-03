@@ -9,6 +9,7 @@ import { leaguePath,matchPath,pairPath,publicSlug } from './paths.js';
 import { publicFootballRoute } from './routes.js';
 import { buildLocalOpenFootballFallback } from './localOpenFootballFallback.js';
 import { publicFootballSitemap,publicSitemapIndex } from './sitemaps.js';
+import { loadFinderSchedule, usesFinderStats } from './finderSchedule.js';
 export { publicFootballSitemap } from './sitemaps.js';
 
 const snapshot=publicSnapshotCache(loadPublicSnapshot,60*60_000,30_000,buildLocalOpenFootballFallback());
@@ -36,7 +37,7 @@ export const readPublicFootballDiagnostics=async(
     return {status:'unavailable',checkedAt:now.toISOString(),lastAttemptAt:null,lastSuccessfulRefreshAt:null,latestResultDate:null};
   }
 };
-export const createPublicFootballHandler=(load:()=>Promise<PublicSnapshot|PublicSnapshotRead>=()=>snapshot.readWithStatus(),clock=()=>new Date())=>async(request:IncomingMessage,response:ServerResponse)=>{
+export const createPublicFootballHandler=(load:()=>Promise<PublicSnapshot|PublicSnapshotRead>=()=>snapshot.readWithStatus(),clock=()=>new Date(),loadSchedule=loadFinderSchedule)=>async(request:IncomingMessage,response:ServerResponse)=>{
   response.setHeader('X-Content-Type-Options','nosniff');response.setHeader('Referrer-Policy','strict-origin-when-cross-origin');
   const url=new URL(request.url||'/','https://eliteviptips.com');
   const route=publicFootballRoute(url.pathname);
@@ -89,7 +90,12 @@ export const createPublicFootballHandler=(load:()=>Promise<PublicSnapshot|Public
     if(html&&data.pair&&route&&url.pathname!==pairPath(data.pair.first,data.pair.second))return redirect(pairPath(data.pair.first,data.pair.second));
     if(html){
       response.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'");
-      return sendCached(200,renderPublicFootball(data,url.searchParams),'text/html; charset=utf-8');
+      // Fixture-only data is licensed for presentation here, not the public JSON, sitemap,
+      // historical snapshot or statistics. Do not use it to satisfy statistical filters.
+      const mayUseSchedule=action==='finder'&&data.total===0&&!usesFinderStats(data.filters);
+      if(action==='finder')response.setHeader('Cache-Control','public, max-age=0, s-maxage=90, stale-while-revalidate=30');
+      const schedule=mayUseSchedule?await loadSchedule(data.filters,now).catch(()=>undefined):undefined;
+      return sendCached(200,renderPublicFootball(data,url.searchParams,schedule),'text/html; charset=utf-8');
     }
     response.setHeader('X-Robots-Tag','noindex');
     const publicData=JSON.parse(JSON.stringify(data)) as Record<string,any>;
