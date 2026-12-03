@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - codex/collector-source-gates
+      - codex/collector-freshness-dedupe
     paths:
       - 'server/publicFootball/collectorSourceGates.ts'
       - 'tests/collector-source-gates.test.ts'
