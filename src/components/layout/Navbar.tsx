@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { LogOut, Menu, Trophy, UserRound, X } from 'lucide-react';
@@ -7,8 +7,16 @@ import { AnimatePresence, motion } from 'motion/react';
 export default function Navbar() {
   const [isOpen, setIsOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const mobileMenuButtonRef = useRef<HTMLButtonElement>(null);
   const location = useLocation();
   const { user, logout, isAdmin } = useAuth();
+
+  const handleMobileMenuKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
+    if (!isOpen || event.key !== 'Escape') return;
+    event.preventDefault();
+    setIsOpen(false);
+    mobileMenuButtonRef.current?.focus();
+  };
 
   useEffect(() => {
     const handleScroll = () => setScrolled(window.scrollY > 50);
@@ -99,57 +107,63 @@ export default function Navbar() {
         </div>
 
         <button
+          ref={mobileMenuButtonRef}
           className="rounded-lg border border-white/10 bg-white/[0.035] p-2 text-neutral-100 transition-colors hover:border-gold-500/35 hover:text-gold-300 lg:hidden"
-          onClick={() => setIsOpen(!isOpen)}
-          aria-label="Otvori meni"
+          onClick={() => setIsOpen((open) => !open)}
+          onKeyDown={handleMobileMenuKeyDown}
+          aria-label={isOpen ? 'Zatvori meni' : 'Otvori meni'}
           aria-expanded={isOpen}
+          aria-controls="mobile-primary-navigation"
         >
           {isOpen ? <X size={28} /> : <Menu size={28} />}
         </button>
       </div>
 
-      <AnimatePresence>
-        {isOpen && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            exit={{ opacity: 0, height: 0 }}
-            className="overflow-hidden border-b border-white/5 bg-neutral-950 lg:hidden"
-          >
-            <div className="flex flex-col gap-3 px-6 py-7">
-              {[...navLinks, ...accountLinks].map((link) => (
-                link.path === '/fudbal' ? <a key={link.path} href={link.path} onClick={() => setIsOpen(false)} className="rounded-2xl px-4 py-3 text-sm font-black uppercase tracking-widest text-neutral-400">{link.label}</a> :
-                <Link
-                  key={link.path}
-                  to={link.path}
-                  onClick={() => setIsOpen(false)}
-                  className={`rounded-2xl px-4 py-3 text-sm font-black uppercase tracking-widest ${
-                    location.pathname === link.path ? 'bg-gold-500/10 text-gold-500' : 'text-neutral-400'
-                  }`}
-                >
-                  {link.label}
-                </Link>
-              ))}
-              <div className="my-2 h-px bg-white/5" />
-              {user ? (
-                <div className="flex flex-col gap-4">
-                  <div className="break-all text-xs font-bold text-neutral-500">{user.email}</div>
-                  <button
-                    onClick={() => { logout(); setIsOpen(false); }}
-                    className="flex items-center gap-2 font-bold text-red-400"
+      <div id="mobile-primary-navigation" className="lg:hidden">
+        <AnimatePresence>
+          {isOpen && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              onKeyDown={handleMobileMenuKeyDown}
+              className="overflow-hidden border-b border-white/5 bg-neutral-950 lg:hidden"
+            >
+              <div className="flex flex-col gap-3 px-6 py-7">
+                {[...navLinks, ...accountLinks].map((link) => (
+                  link.path === '/fudbal' ? <a key={link.path} href={link.path} onClick={() => setIsOpen(false)} className="rounded-2xl px-4 py-3 text-sm font-black uppercase tracking-widest text-neutral-400">{link.label}</a> :
+                  <Link
+                    key={link.path}
+                    to={link.path}
+                    onClick={() => setIsOpen(false)}
+                    className={`rounded-2xl px-4 py-3 text-sm font-black uppercase tracking-widest ${
+                      location.pathname === link.path ? 'bg-gold-500/10 text-gold-500' : 'text-neutral-400'
+                    }`}
                   >
-                    <LogOut size={20} /> Odjavi se
-                  </button>
-                </div>
-              ) : (
-                <Link to="/login" onClick={() => setIsOpen(false)} className="rounded-2xl border border-white/10 py-4 text-center font-bold">
-                  Prijava
-                </Link>
-              )}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+                    {link.label}
+                  </Link>
+                ))}
+                <div className="my-2 h-px bg-white/5" />
+                {user ? (
+                  <div className="flex flex-col gap-4">
+                    <div className="break-all text-xs font-bold text-neutral-500">{user.email}</div>
+                    <button
+                      onClick={() => { logout(); setIsOpen(false); }}
+                      className="flex items-center gap-2 font-bold text-red-400"
+                    >
+                      <LogOut size={20} /> Odjavi se
+                    </button>
+                  </div>
+                ) : (
+                  <Link to="/login" onClick={() => setIsOpen(false)} className="rounded-2xl border border-white/10 py-4 text-center font-bold">
+                    Prijava
+                  </Link>
+                )}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
     </nav>
   );
 }

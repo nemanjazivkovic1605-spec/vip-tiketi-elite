@@ -110,6 +110,7 @@
   },
   "overrides": {
     "@grpc/grpc-js": "1.14.7",
-    "qs": "6.16.2"
+    "qs": "6.16.2",
+    "websocket-driver": "0.8.1"
   }
 }
