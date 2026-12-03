@@ -3,11 +3,12 @@ import { publicAggregate, publicTeamForm, publicTransition } from './stats.js';
 import { addDays, localDate, validDate } from '../sportsApi.js';
 import { isPublicTeamMatch, publicDirectory, publicPairKey, publicTeamSummary } from './directory.js';
 import { COLLECTOR_MAX_RESULT_AGE_DAYS } from './collector.js';
+import { canonicalHistoricalLeague } from './historicalLeagueSpecs.js';
 export const PUBLIC_PAGE_SIZE=30;
 export function parseFinderFilters(params:URLSearchParams,now=new Date()):FinderFilters {
   const today=localDate(now),from=params.get('from')||today,to=params.get('to')||addDays(from,6);
   if(!validDate(from)||!validDate(to)||from>to||from<today||to>addDays(today,30)||Date.parse(to)-Date.parse(from)>6*86400000)throw new Error('Izaberite do 7 narednih dana, u okviru sledećih 30 dana.');
-  const league=params.get('league')||'';
+  const league=canonicalHistoricalLeague(params.get('league')||'');
   if(league&&!/^[a-z0-9-]{1,100}$/.test(league))throw new Error('Neispravna liga.');
   const percent=(key:string)=>{const raw=params.get(key);if(raw===null||raw==='')return null;const value=Number(raw);if(!Number.isFinite(value)||value<0||value>100)throw new Error('Procenat mora biti između 0 i 100.');return value;};
   const sample=Number(params.get('sample')||3),offset=Number(params.get('offset')||0),comeBacks=params.get('comebacks')?Number(params.get('comebacks')):null;
@@ -32,11 +33,12 @@ export function buildPublicFootballPage(snapshot:PublicSnapshot,page:PublicFootb
   const today=localDate(now);
   const input=page==='finder'||page==='overview'?params:page==='today'?new URLSearchParams({...Object.fromEntries(params),from:today,to:today})
     :new URLSearchParams({offset:params.get('offset')||'0',search:params.get('search')||'',league:params.get('league')||''});
-  const filters=parseFinderFilters(input,now),directory=publicDirectory(snapshot,now);
+  const filters=parseFinderFilters(input,now);
+  const directory=['team','pair','teams','h2h'].includes(page)?publicDirectory(snapshot,now):null;
   const league=page==='league'?snapshot.leagues.find(row=>row.slug===params.get('slug'))||null:null;
   const match=page==='match'?snapshot.matches.find(row=>row.id===params.get('id'))||null:null;
-  const team=page==='team'?directory.teamBySlug.get(params.get('slug')||'')||null:null;
-  const pair=page==='pair'?directory.pairByKey.get(publicPairKey(params.get('first')||'',params.get('second')||''))||null:null;
+  const team=page==='team'?directory?.teamBySlug.get(params.get('slug')||'')||null:null;
+  const pair=page==='pair'?directory?.pairByKey.get(publicPairKey(params.get('first')||'',params.get('second')||''))||null:null;
   const season=params.get('season')||'';
   if(season && !(league||team)?.seasons.includes(season))throw new Error('Izabrana sezona nije dostupna za ovaj pregled.');
   const transition=['overview','league'].includes(page)?params.get('htft')||'':'';
@@ -64,8 +66,8 @@ export function buildPublicFootballPage(snapshot:PublicSnapshot,page:PublicFootb
   const resultScope=(page==='today'?completed.filter(row=>row.date===today):completed)
     .filter(row=>!transition||publicTransition(row)===transition);
   const search=filters.search.toLocaleLowerCase();
-  const teams=page==='teams'?directory.teams.filter(row=>(!filters.league||row.leagues.includes(filters.league))&&(!search||row.name.toLocaleLowerCase().includes(search))):[];
-  const pairs=page==='h2h'?directory.pairs.filter(row=>(!filters.league||row.leagues.includes(filters.league))&&(!search||`${row.first.name} ${row.second.name}`.toLocaleLowerCase().includes(search))):[];
+  const teams=page==='teams'&&directory?directory.teams.filter(row=>(!filters.league||row.leagues.includes(filters.league))&&(!search||row.name.toLocaleLowerCase().includes(search))):[];
+  const pairs=page==='h2h'&&directory?directory.pairs.filter(row=>(!filters.league||row.leagues.includes(filters.league))&&(!search||`${row.first.name} ${row.second.name}`.toLocaleLowerCase().includes(search))):[];
   const directoryTotal=page==='teams'?teams.length:pairs.length;
   return{page,today,filters,leagues:snapshot.leagues,league,match,aggregate:publicAggregate(scope),rows:page==='finder'?rows.slice(filters.offset,filters.offset+PUBLIC_PAGE_SIZE):rows,results:resultScope.slice(resultOffset,resultOffset+30),resultsTotal:resultScope.length,resultsMore:resultScope.length>resultOffset+30,h2h,
     home10:match?publicTeamForm(snapshot.matches,match.homeTeam,match,10):null,away10:match?publicTeamForm(snapshot.matches,match.awayTeam,match,10):null,

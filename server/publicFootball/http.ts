@@ -12,6 +12,7 @@ import { publicFootballSitemap,publicSitemapIndex } from './sitemaps.js';
 import { loadFinderSchedule,loadFinderScheduleCatalog,usesFinderStats } from './finderSchedule.js';
 import { readPublishedOpenLigaResults } from './publishedOpenLigaResults.js';
 import { withOpenLigaResults } from './withOpenLigaResults.js';
+import { withFinishedHistory } from './withFinishedHistory.js';
 export { publicFootballSitemap } from './sitemaps.js';
 
 const snapshot=publicSnapshotCache(loadPublicSnapshot,60*60_000,30_000,buildLocalOpenFootballFallback());
@@ -76,7 +77,7 @@ export const createPublicFootballHandler=(load:()=>Promise<PublicSnapshot|Public
     const original=freshness?freshness.snapshot:loaded as PublicSnapshot;
     // Keep the ODbL database separate. Extra matches feed only our attributed HTML
     // application views and never alter the public JSON/sitemap or Turso snapshot.
-    const value=html?await withOpenLigaResults(original,now,loadOpenLiga):original;
+    const value=html?withFinishedHistory(await withOpenLigaResults(original,now,loadOpenLiga),now):original;
     response.setHeader('Cache-Control','public, max-age=0, s-maxage=3600, stale-while-revalidate=86400, stale-if-error=604800');
     if(action==='sitemap'){
       const segment=url.searchParams.get('segment');

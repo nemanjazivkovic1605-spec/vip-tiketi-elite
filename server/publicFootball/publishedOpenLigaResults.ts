@@ -1,5 +1,6 @@
 import { openLigaLeagues, openLigaResultsFiles, parseOpenLigaSeason, projectOpenLigaSeason, readOpenLigaSeason,
   type OpenLigaCode, type OpenLigaSeason } from './openLigaResults.js';
+import { readOpenLigaHistory } from './openLigaHistory.js';
 
 const officialCopy = 'https://raw.githubusercontent.com/nemanjazivkovic1605-spec/vip-tiketi-elite/main/';
 const codes = Object.keys(openLigaLeagues) as OpenLigaCode[];
@@ -33,9 +34,10 @@ export async function readPublishedOpenLigaResults(now = new Date()) {
     }
     await pending;
   }
-  return codes.flatMap(code => {
+  const current=codes.flatMap(code => {
     const built = readOpenLigaSeason(code), remote = lastGood.get(code);
     const best = remote && (!built || remote.checkedAt > built.checkedAt) ? remote : built;
     return best ? projectOpenLigaSeason(best, now) : [];
   });
+  return [...readOpenLigaHistory(now),...current];
 }
