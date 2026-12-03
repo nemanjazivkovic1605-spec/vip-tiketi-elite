@@ -2,13 +2,16 @@ import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'rea
 import { motion, AnimatePresence } from 'motion/react';
 import { Award, BarChart3, ChevronRight, Lock, Target, TrendingUp, Zap } from 'lucide-react';
 import { mockTipsService } from '../services/mockTips';
+import { readPublicStatsView } from '../services/publicStatsSummary';
 import { GlobalStats, MonthlyStats, TicketStatus, Tip, type TicketProductType } from '../types';
 import { getTicketUnitsStake, isPredictionLockedForUser } from '../utils/tickets';
 import { useAuth } from '../hooks/useAuth';
+import { useAdminHistoryEdits } from '../hooks/useAdminHistoryEdits';
 import DataLoadFailure from '../components/utils/DataLoadFailure';
 import { withTimeout } from '../utils/async';
 import { formatLeagueName } from '../utils/leagueMapper';
 import { calculateStats } from '../utils/ticketStats';
+import { getTicketProductType } from '../utils/ticketProduct';
 const AdminTicketEditor = lazy(() => import('../components/admin/AdminTicketEditor'));
 
 const formatPercent = (value = 0) => `${value >= 0 ? '+' : ''}${value.toFixed(1)}%`;
@@ -52,7 +55,9 @@ const ticketRows = (tickets: Tip[]) =>
 
 export default function Stats() {
   const { user, isAdmin, canAccessFree, canAccessVip } = useAuth();
+  const { applyAdminHistoryEdits, rememberAdminHistoryEdit } = useAdminHistoryEdits(isAdmin);
   const [stats, setStats] = useState<GlobalStats | null>(null);
+  const [showSavedStats, setShowSavedStats] = useState(false);
   const [comparisonStats, setComparisonStats] = useState<{ elite: GlobalStats | null; safe: GlobalStats | null; monthly: GlobalStats | null }>({ elite: null, safe: null, monthly: null });
   const [statsFilter, setStatsFilter] = useState<StatsFilter>('vip_monthly');
   const [selectedMonth, setSelectedMonth] = useState<MonthlyStats | null>(null);
@@ -88,13 +93,14 @@ export default function Stats() {
     if (showLoading) setLoading(true);
     setLoadError('');
     try {
-      const statsBundle = await withTimeout(
-        mockTipsService.getPublicStatsBundle(filter),
+      const [statsBundle, statsView] = await withTimeout(
+        Promise.all([mockTipsService.getPublicStatsBundle(filter), readPublicStatsView()]),
         'Statistika se učitava predugo. Pokušajte ponovo.',
       );
       const nextStats = statsBundle.selected;
 
       setStats(nextStats);
+      setShowSavedStats(statsView.freshness !== 'current');
       setRefreshVersion((version) => version + 1);
       setComparisonStats({
         elite: statsBundle.elite,
@@ -151,7 +157,15 @@ export default function Stats() {
       setMonthHasMore(page.hasMore);
     } finally { if (version === monthRequest.current) setMonthLoading(false); }
   };
-  const selectedTicketRows = useMemo(() => ticketRows(monthTips), [monthTips]);
+  const selectedMonthKey = selectedMonth?.key;
+  const selectedTicketRows = useMemo(() => {
+    if (!isAdmin) return ticketRows(monthTips);
+    // Local admin confirmations must not move a row into the wrong month or
+    // product filter, nor write through to the public snapshot.
+    const current = applyAdminHistoryEdits(monthTips).filter((tip) => tip.date.slice(0, 7) === selectedMonthKey
+      && (statsFilter === 'all' || getTicketProductType(tip) === statsFilter));
+    return ticketRows(current);
+  }, [monthTips, selectedMonthKey, statsFilter, isAdmin, applyAdminHistoryEdits]);
   const hasPublicStats = Boolean(stats?.completedCount);
 
   const overviewCards = useMemo(() => [
@@ -203,6 +217,9 @@ export default function Stats() {
       <div className="text-center mb-10">
         <h1 className="text-4xl md:text-5xl font-display font-bold mb-4">Naše <span className="gold-text">performanse</span></h1>
         <p className="text-neutral-400">Transparentan pregled uspešnosti naših objavljenih tipova.</p>
+        {hasPublicStats && showSavedStats && (
+          <p className="mt-2 text-sm text-neutral-400" role="status">Prikaz uključuje sačuvanu statistiku.</p>
+        )}
       </div>
 
       <div className="mb-6 flex flex-wrap justify-center gap-2">
@@ -558,6 +575,7 @@ export default function Stats() {
             tip={editingTip}
             onClose={() => setEditingTip(null)}
             onChanged={fetchData}
+            onHistoryProjectionChanged={rememberAdminHistoryEdit}
           />
         </Suspense>
       )}

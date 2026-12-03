@@ -63,7 +63,7 @@
     "api/daily-picks.ts": { "maxDuration": 300 },
     "api/daily-results.ts": { "maxDuration": 300 },
     "api/fetch-daily-sports.ts": { "maxDuration": 120 },
-    "api/football-providers.ts": { "maxDuration": 300 },
+    "api/football-providers.ts": { "maxDuration": 300, "includeFiles": "data/openligadb/*.{json,gz}" },
     "api/world-cup.ts": { "maxDuration": 300 },
     "api/generate-daily-analysis.ts": { "maxDuration": 60 }
   },

@@ -8,12 +8,15 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  startAfter,
   updateDoc,
   where,
   type DocumentData,
+  type QueryDocumentSnapshot,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { type Review, type ReviewStatus } from '../types';
+import { createApprovedReviewReads } from './approvedReviewReads';
 
 const REVIEWS_COLLECTION = 'reviews';
 
@@ -150,22 +153,20 @@ const normalizeReview = (id: string, data: DocumentData): Review => ({
 const sortReviews = (reviews: Review[]) =>
   [...reviews].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
+const approvedReviewReads = createApprovedReviewReads<QueryDocumentSnapshot<DocumentData>>(async (size, after) => {
+  const snapshot = await getDocs(query(
+    reviewsCollection(),
+    where('status', '==', 'approved'),
+    orderBy('createdAt', 'desc'),
+    ...(after ? [startAfter(after)] : []),
+    limit(size),
+  ));
+  const reviews = snapshot.docs.map((review) => normalizeReview(review.id, review.data()));
+  return { rows: sortReviews(reviews), cursor: snapshot.docs.at(-1) };
+});
+
 export const reviewsService = {
-  getApprovedReviews: async (): Promise<Review[]> => {
-    try {
-      const snapshot = await getDocs(query(
-        reviewsCollection(),
-        where('status', '==', 'approved'),
-        orderBy('createdAt', 'desc'),
-        limit(60),
-      ));
-      const firestoreReviews = snapshot.docs.map((review) => normalizeReview(review.id, review.data()));
-      return sortReviews(firestoreReviews);
-    } catch (error) {
-      console.warn('Approved reviews load failed.', error);
-      return [];
-    }
-  },
+  getApprovedReviews: approvedReviewReads.read,
 
   getAllReviews: async (): Promise<Review[]> => {
     const snapshot = await getDocs(query(reviewsCollection(), orderBy('createdAt', 'desc')));
@@ -189,6 +190,7 @@ export const reviewsService = {
       status: 'approved',
       approvedAt: new Date().toISOString(),
     });
+    approvedReviewReads.invalidate();
   },
 
   rejectReview: async (id: string): Promise<void> => {
@@ -196,9 +198,11 @@ export const reviewsService = {
       status: 'rejected',
       approvedAt: null,
     });
+    approvedReviewReads.invalidate();
   },
 
   deleteReview: async (id: string): Promise<void> => {
     await deleteDoc(reviewDoc(id));
+    approvedReviewReads.invalidate();
   },
 };

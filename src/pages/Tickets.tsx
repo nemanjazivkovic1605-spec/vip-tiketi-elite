@@ -1,3 +1,4 @@
+import { useAdminHistoryEdits } from '../hooks/useAdminHistoryEdits';
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
@@ -103,6 +104,7 @@ const HISTORY_PAGE_SIZE = 50;
 
 export default function Tickets() {
   const { user, isVerified, isAdmin, canAccessFree, canAccessVip } = useAuth();
+  const { applyAdminHistoryEdits, rememberAdminHistoryEdit } = useAdminHistoryEdits(isAdmin);
   const location = useLocation();
   const params = new URLSearchParams(location.search);
   const categoryParam = params.get('category');
@@ -121,6 +123,7 @@ export default function Tickets() {
   const [visibleCount, setVisibleCount] = useState(HISTORY_PAGE_SIZE);
   const [pageCursor, setPageCursor] = useState<string | undefined>();
   const [hasMoreTips, setHasMoreTips] = useState(false);
+  const [savedThrough, setSavedThrough] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [purchaseAccess, setPurchaseAccess] = useState<{ userId: string; ids: string[] }>({ userId: '', ids: [] });
   useModalDismiss(Boolean(accessMessage), () => setAccessMessage(''));
@@ -167,7 +170,7 @@ export default function Tickets() {
                 grantError = 'Pristup kupljenim tiketima trenutno nije moguće proveriti. Pokušajte ponovo.';
               }
             }
-            return { tips, cursor: undefined as string | undefined, hasMore: false };
+            return { tips, cursor: undefined as string | undefined, hasMore: false, snapshot: undefined };
           })
           : mockTipsService.getHistoryPage({ category: typeFilter, status: filter }),
         isActiveView ? 'Tiketi se ucitavaju predugo. Pokusajte ponovo.' : 'Istorija se učitava predugo. Pokušajte ponovo.',
@@ -178,6 +181,7 @@ export default function Tickets() {
       setPurchaseError(grantError);
       setPageCursor(page.cursor);
       setHasMoreTips(page.hasMore);
+      setSavedThrough(page.snapshot?.freshness === 'saved' ? page.snapshot.latestTicketDate : null);
       setVisibleCount(HISTORY_PAGE_SIZE);
     } catch (error) {
       console.error('History tickets load failed:', error);
@@ -195,7 +199,8 @@ export default function Tickets() {
   const hasPrivateTicketAccess = (tip: Tip) => canAccessVip || isAdmin || purchasedTicketIds.includes(tip.id);
   const accessibleTips = useMemo(() => isActiveView
     ? tips.map(tip => mapActiveTicketForAccess(tip, tip, { canAccessFree, canAccessVip: canAccessVip || isAdmin, purchasedTicketIds }))
-    : tips.filter(tip => [TicketStatus.WON, TicketStatus.LOST, TicketStatus.REFUND].includes(tip.status)), [tips, isActiveView, canAccessFree, canAccessVip, isAdmin, purchaseAccess, user?.id]);
+    : applyAdminHistoryEdits(tips).filter(tip => [TicketStatus.WON, TicketStatus.LOST, TicketStatus.REFUND].includes(tip.status)),
+  [tips, isActiveView, canAccessFree, canAccessVip, isAdmin, purchaseAccess, user?.id, applyAdminHistoryEdits]);
   const selectedTip = selectedTipState ? accessibleTips.find(tip => tip.id === selectedTipState.id) || null : null;
   useModalDismiss(Boolean(selectedTip), () => setSelectedTip(null));
   const filteredTips = useMemo(() => accessibleTips.filter((tip) => {
@@ -443,6 +448,9 @@ export default function Tickets() {
       </div>
 
       {purchaseError ? <p role="alert" className="mb-5 rounded-xl border border-gold-500/25 p-4 text-sm text-gold-200">{purchaseError} <button type="button" onClick={() => void fetchData()} className="underline">Proveri pristup</button></p> : null}
+      {!isActiveView && !loading && savedThrough && <p role="status" className="mb-4 text-sm text-neutral-400">
+        Sačuvana istorija. Poslednji zabeleženi datum: {savedThrough.split('-').reverse().join('.')}.
+      </p>}
       {loading ? (
         <div role="status" aria-live="polite" aria-atomic="true" className="flex flex-col items-center justify-center gap-4 py-20">
           <div aria-hidden="true" className="w-10 h-10 border-4 border-gold-500 border-t-transparent rounded-full animate-spin"></div>
@@ -706,6 +714,7 @@ export default function Tickets() {
             tip={editingTip}
             onClose={() => setEditingTip(null)}
             onChanged={fetchData}
+            onHistoryProjectionChanged={isActiveView ? undefined : rememberAdminHistoryEdit}
           />
         </Suspense>
       )}

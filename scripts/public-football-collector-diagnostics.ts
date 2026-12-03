@@ -1,3 +1,4 @@
+import type { CollectorAccounting } from '../server/publicFootball/collectorRun.js';
 import type { CollectorDataset } from '../server/publicFootball/collector.js';
 import { addDays, localDate, validDate } from '../server/sportsApi.js';
 
@@ -60,4 +61,22 @@ export function collectorLeagueSummary(rows: LeagueDiagnostic[]) {
     'Predstojeći redovi iz zastarelog izvora nisu potvrđen raspored. Upis i dalje zahteva globalnu proveru svežine.',
     '',
   ].join('\n');
+}
+
+/** A write is not verified by HTTP 200 alone. Validate counters and persisted receipt. */
+export function checkCollectorWriteReceipt(value: unknown, sent: number) {
+  if (!value || typeof value !== 'object') throw new Error('Collector nema potvrdu Turso upisa.');
+  const result = value as Record<string, unknown>;
+  const receipt = result.snapshotWrite as Record<string, unknown> | undefined;
+  const integer = (count: unknown): count is number => typeof count === 'number' && Number.isSafeInteger(count) && count >= 0;
+  const { received, created, updated, unchanged, rejected, conflicts, finalMatches, baseMatches } = result;
+  if (!['complete', 'partial'].includes(String(result.status)) ||
+    !integer(received) || received > sent || !integer(created) || !integer(updated) || !integer(unchanged) || !integer(rejected) || !integer(conflicts) ||
+    !integer(finalMatches) || !integer(baseMatches) || received < created + updated + unchanged + rejected ||
+    conflicts > received || baseMatches + created !== finalMatches ||
+    receipt?.provider !== 'turso' || receipt.verified !== true || typeof receipt.version !== 'string' ||
+    !receipt.version || receipt.version !== result.version || receipt.matchCount !== finalMatches) {
+    throw new Error('Turso read-back ili brojevi upisa nisu potvrđeni.');
+  }
+  return { created, updated, unchanged, rejected, conflicts, skippedAtServer: sent - created - updated - unchanged - rejected, storedMatches: finalMatches } satisfies CollectorAccounting;
 }

@@ -21,7 +21,8 @@ concurrency:
 
 jobs:
   collect:
-    name: Proveri raspored, svežinu i Turso upis
+    if: github.ref == 'refs/heads/main'
+    name: ${{ (github.event_name == 'schedule' && vars.ELITE_PUBLIC_FOOTBALL_DAILY_SYNC_ENABLED == 'true' || github.event_name == 'workflow_dispatch' && inputs.confirm_write) && 'Turso upis uz proveru svežine' || 'Provera izvora bez upisa (dry-run)' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

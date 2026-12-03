@@ -1,24 +1,36 @@
 import React, { useEffect, useState } from 'react';
 import { TopNoticeBar } from '../home/HomeLandingComponents';
-import { mockTipsService } from '../../services/mockTips';
+import { useLocation } from 'react-router-dom';
+import { readPublicStatsView, subscribePublicStatsSummary } from '../../services/publicStatsSummary';
 import type { GlobalStats } from '../../types';
 
 export default function GlobalTicker() {
   const [stats, setStats] = useState<GlobalStats | null>(null);
+  const { pathname } = useLocation();
 
   useEffect(() => {
+    let active = true;
     const loadStats = async () => {
       try {
-        setStats(await mockTipsService.getPublicStats());
-      } catch (error) {
-        console.error('Global ticker stats load failed:', error);
-        setStats(null);
+        const { summary, freshness } = await readPublicStatsView();
+        if (active) setStats(freshness === 'current' ? summary?.all ?? null : null);
+      } catch {
+        if (active) setStats(null);
       }
     };
 
     void loadStats();
-    return mockTipsService.subscribePublicStats(() => void loadStats());
-  }, []);
+    const unsubscribe = subscribePublicStatsSummary(() => void loadStats());
+    const resume = () => {
+      if (document.visibilityState === 'visible') void loadStats();
+    };
+    document.addEventListener('visibilitychange', resume);
+    return () => {
+      active = false;
+      unsubscribe();
+      document.removeEventListener('visibilitychange', resume);
+    };
+  }, [pathname]);
 
   const hasPublicStats = Boolean(stats?.completedCount);
 

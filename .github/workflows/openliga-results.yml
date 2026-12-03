@@ -20,6 +20,9 @@ concurrency:
 jobs:
   collect:
     if: github.ref == 'refs/heads/main'
+    name: ${{ (github.event_name == 'schedule' || inputs.confirm_write) && 'Objava proverenih OpenLigaDB promena' || 'Provera OpenLigaDB bez upisa (dry-run)' }}
+    env:
+      OPEN_LIGA_WRITE: ${{ github.event_name == 'schedule' || inputs.confirm_write }}
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -32,21 +35,40 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Check source change date and refresh changed leagues
+        id: refresh
         run: node --import tsx scripts/collect-openliga-results.ts
       - name: Save changed ODbL data
-        if: github.event_name == 'schedule' || inputs.confirm_write
+        if: (github.event_name == 'schedule' || inputs.confirm_write) && steps.refresh.outputs.changed_files != '0'
         env:
+          EXPECTED_CHANGED: ${{ steps.refresh.outputs.changed_files }}
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
           git add -- data/openligadb/bl1.json data/openligadb/bl2.json data/openligadb/bl3.json
-          if git diff --cached --quiet; then
-            echo '### OpenLigaDB: nema promene za upis' >> "$GITHUB_STEP_SUMMARY"
-            exit 0
+          mapfile -t paths < <(git diff --cached --name-only -- data/openligadb/)
+          if [[ ! $EXPECTED_CHANGED =~ ^[1-3]$ ]] || [ "${#paths[@]}" -ne "$EXPECTED_CHANGED" ]; then
+            echo '::error::Broj proverenih promena ne odgovara lokalnim fajlovima.'
+            exit 1
           fi
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
             commit -m 'Refresh licensed Bundesliga results and fixtures'
           # Keep the job token out of the remote URL, shell args and repository config.
           git -c 'credential.helper=!f() { printf "username=x-access-token\npassword=%s\n" "$GH_TOKEN"; }; f' push origin HEAD:refs/heads/main
-          echo '### OpenLigaDB: sačuvani novi rezultati i raspored' >> "$GITHUB_STEP_SUMMARY"
+          revision=$(git rev-parse HEAD)
+          check=$(mktemp)
+          trap 'rm -f "$check"' EXIT
+          for path in "${paths[@]}"; do
+            curl --fail --silent --show-error --max-time 12 --retry 2 --retry-all-errors \
+              --output "$check" "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$revision/$path"
+            cmp --silent "$path" "$check" || { echo '::error::Objavljeni izvor ne odgovara proverenom fajlu.'; exit 1; }
+          done
+          printf '\n- Objava: %s proverena fajla na GitHub-u (commit %s). Prikaz sajta proverava se odvojeno.\n' "$EXPECTED_CHANGED" "$revision" >> "$GITHUB_STEP_SUMMARY"
+      - name: Report partial source failure
+        if: steps.refresh.outputs.failed_leagues != '' && steps.refresh.outputs.failed_leagues != '0'
+        run: |
+          echo '::error::Najmanje jedna liga nije osvežena. Sačuvana je poslednja važeća kopija.'
+          exit 1
+      - name: Report verified unchanged feed
+        if: steps.refresh.outputs.failed_leagues == '0' && steps.refresh.outputs.changed_files == '0'
+        run: echo '- Izvor je proveren; nema promene za objavu i nije pisano.' >> "$GITHUB_STEP_SUMMARY"

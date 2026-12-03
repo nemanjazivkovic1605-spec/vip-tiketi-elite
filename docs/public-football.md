@@ -155,8 +155,12 @@ kompletna i ne ukljucuje izmisljene rezultate za nedostajuce lige.
   znači da zakazana automatizacija nije uključena, a `manual-dry-run` da ručno
   pokretanje nije potvrdilo upis. `dry-run-ready` i `dry-run-blocked` nikada ne
   menjaju snapshot. `already-verified` znači da postoji već potvrđen rezultat,
-  ne da je izvršen novi upis. Samo `written-complete` i `written-partial`
-  predstavljaju upis proveren ponovnim čitanjem.
+  ne da je izvršen novi upis. `written-complete` i `written-partial`
+  predstavljaju promene utakmica koje su potvrđene ponovnim čitanjem baze.
+  `verified-unchanged` označava da je potvrđen samo status osvežavanja,
+  bez novih ili izmenjenih utakmica. Rezime odvaja preuzete, izostavljene,
+  nove, ažurirane, nepromenjene, odbačene i stvarni broj redova u Turso bazi.
+  Zelena provera bez upisa nije izveštaj o osveženju podataka.
 - Tabela **Pokrivenost po ligi (OpenFootball)** odvaja nedostupan skup,
   grešku pri preuzimanju, zastareo skup i svež skup bez predstojećih utakmica.
   Broj budućih redova iz zastarelog skupa nije potvrda rasporeda. Za proveru
@@ -189,3 +193,18 @@ The German Bundesliga, 2. Bundesliga and 3. Liga use a separately licensed OpenL
 ### Completed seasons 2023/24 through 2025/26
 
 The public league pages, team forms and H2H use a pinned OpenFootball [CC0 archive](../data/match-history/INTERNATIONAL.md) and a separate [OpenLigaDB ODbL archive](../data/openligadb/LICENSE.md). A source season can have partial coverage. Where a file lacks meaningful coverage it is not imported, and an absent half-time score remains absent. These are completed-match results only, not the ticket archive and not a source of live fixtures. The German current-season job continues separately; archives of completed seasons are regenerated explicitly with the reviewed scripts rather than downloaded on every public request.
+
+### Dnevna provera OpenLigaDB
+
+Zakazano izvršavanje objavljuje samo validirane promene u licenciranim
+OpenLigaDB fajlovima. Ručno pokretanje bez potvrde ne menja ni lokalnu kopiju
+ni GitHub. Rezime odvaja preuzete redove, dodate i ažurirane utakmice,
+nepromenjene rezultate, izostavljene redove i nove FT rezultate. Zabeležen
+upis se proverava preuzimanjem i poređenjem objavljenog fajla. Ovo potvrđuje
+dostupnost na GitHub-u, ne prikaz na sajtu, koji se proverava odvojeno.
+
+Ako se izvor ne promeni, nema commita. Ako neka liga ne prođe proveru, njena
+poslednja važeća kopija ostaje netaknuta, a izvršavanje prijavljuje grešku
+čak i kada su druge lige uspešno objavljene. Pre prve objave nove sezone
+treba dodati završene rezultate prethodne u postojeću ODbL arhivu, da nijedan
+već dostupan rezultat ne nestane pri prelasku.

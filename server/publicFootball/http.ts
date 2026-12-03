@@ -1,7 +1,7 @@
 import type { IncomingMessage,ServerResponse } from 'node:http';
 import { publicSnapshotCache,type PublicSnapshotRead } from './store.js';
 import { loadPublicSnapshot } from './databaseRouter.js';
-import { buildPublicFootballPage,parseFinderFilters,verifiedScheduleLeagues } from './model.js';
+import { buildPublicFootballPage,parseFinderFilters,verifiedScheduleMatches } from './model.js';
 import { renderPublicFootball,renderPublicError } from './view.js';
 import type { PublicSnapshot,PublicFootballPageData } from '../../src/types/publicFootball.js';
 import { createHash } from 'node:crypto';
@@ -13,6 +13,9 @@ import { loadFinderSchedule,loadFinderScheduleCatalog,usesFinderStats } from './
 import { readPublishedOpenLigaResults } from './publishedOpenLigaResults.js';
 import { withOpenLigaResults } from './withOpenLigaResults.js';
 import { withFinishedHistory } from './withFinishedHistory.js';
+import { readPublicFootballDay } from '../footballProviders/pitchMatchesHandler.js';
+import type { PublicDay } from '../footballProviders/publicDayFeeds.js';
+import { dailyPageCacheControl,dailySupplement } from './dailySupplement.js';
 export { publicFootballSitemap } from './sitemaps.js';
 
 const snapshot=publicSnapshotCache(loadPublicSnapshot,60*60_000,30_000,buildLocalOpenFootballFallback());
@@ -43,6 +46,7 @@ export const readPublicFootballDiagnostics=async(
 export const createPublicFootballHandler=(load:()=>Promise<PublicSnapshot|PublicSnapshotRead>=()=>snapshot.readWithStatus(),
   clock=()=>new Date(),loadSchedule=loadFinderSchedule,loadCatalog=loadFinderScheduleCatalog,
   loadOpenLiga: Parameters<typeof withOpenLigaResults>[2]=readPublishedOpenLigaResults,
+  loadDaily?: (date: string) => Promise<PublicDay>,
 )=>async(request:IncomingMessage,response:ServerResponse)=>{
   response.setHeader('X-Content-Type-Options','nosniff');response.setHeader('Referrer-Policy','strict-origin-when-cross-origin');
   const url=new URL(request.url||'/','https://eliteviptips.com');
@@ -70,7 +74,14 @@ export const createPublicFootballHandler=(load:()=>Promise<PublicSnapshot|Public
   if(action==='sitemap'&&url.searchParams.has('segment')&&!/^(stranice|lige|timovi|h2h|utakmice)-[1-9]\d{0,3}$/.test(url.searchParams.get('segment')||''))return error(400,'Neispravna mapa sajta.');
   const now=clock();
   try{parseFinderFilters(action==='overview'||action==='finder'?url.searchParams:new URLSearchParams(),now);}catch(value){return error(400,(value as Error).message);}
-  const finderCatalog=html&&action==='finder'?loadCatalog().catch(()=>[]):Promise.resolve([]);
+  const isDailyHtml=html&&action==='today';
+  const finderCatalog=html&&(action==='finder'||isDailyHtml&&loadDaily)?loadCatalog().catch(()=>[]):Promise.resolve([]);
+  const liveDay=isDailyHtml&&loadDaily?loadDaily(parseFinderFilters(new URLSearchParams(),now).from).catch(()=>undefined):Promise.resolve(undefined);
+  const dailySchedule=isDailyHtml&&loadDaily?finderCatalog.then(catalog=>{
+    const {from}=parseFinderFilters(new URLSearchParams(),now);
+    const filters=parseFinderFilters(new URLSearchParams({from,to:from}),now);
+    return loadSchedule(filters,now,{catalog:catalog.length?catalog:undefined,maxWait:2400});
+  }).catch(()=>undefined):Promise.resolve(undefined);
   try{
     const loaded=await load();
     const freshness=isReadResult(loaded)?loaded:null;
@@ -100,18 +111,33 @@ export const createPublicFootballHandler=(load:()=>Promise<PublicSnapshot|Public
     if(html&&data.pair&&route&&url.pathname!==pairPath(data.pair.first,data.pair.second))return redirect(pairPath(data.pair.first,data.pair.second));
     if(html){
       response.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'");
+      if(isDailyHtml){
+        response.setHeader('Cache-Control',dailyPageCacheControl(now));
+        const [live,schedule]=await Promise.all([liveDay,dailySchedule]);
+        const daily=dailySupplement(data,live,schedule,now);
+        const displayed={...data,rows:data.rows.filter(row=>!daily.supersededUpcoming.has(row.match.id)),
+          total:Math.max(0,data.total-daily.supersededUpcoming.size)};
+        return sendCached(200,renderPublicFootball(displayed,url.searchParams,undefined,[],0,daily),'text/html; charset=utf-8');
+      }
       // Fixture-only data is licensed for presentation here, not the public JSON, sitemap,
       // historical snapshot or statistics. Do not use it to satisfy statistical filters.
-      const mayUseSchedule=action==='finder'&&!usesFinderStats(data.filters)&&(!data.filters.league||data.total===0);
+      const mayUseSchedule=action==='finder'&&!usesFinderStats(data.filters);
       if(action==='finder')response.setHeader('Cache-Control','public, max-age=0, s-maxage=90, stale-while-revalidate=30');
       const catalog=await finderCatalog;
       const extraOffsetRaw=Number(url.searchParams.get('scheduleOffset')||0);
       const extraOffset=Number.isSafeInteger(extraOffsetRaw)&&extraOffsetRaw>=0&&extraOffsetRaw<=20000?extraOffsetRaw:0;
-      const schedule=mayUseSchedule?await loadSchedule(
-        { ...data.filters, offset: data.total ? extraOffset : data.filters.offset },now,{
-          catalog:catalog.length?catalog:undefined,excludeLeagueSlugs:verifiedScheduleLeagues(value.matches,data.filters,now),
-        },
-      ).catch(()=>undefined):undefined;
+      let schedule;
+      if(mayUseSchedule){
+        const verified=verifiedScheduleMatches(value.matches,data.filters,now);
+        const selected=data.filters.league;
+        schedule=await loadSchedule({ ...data.filters, offset: data.total ? extraOffset : data.filters.offset },now,{
+          catalog:catalog.length?catalog:undefined,
+          // Keep the broad overview bounded, but don't discard an individual league's
+          // supplemental feed just because one match already has verified statistics.
+          excludeLeagueSlugs:selected?undefined:new Set(verified.map(match=>match.league.slug)),
+          knownFixtures:selected?verified.filter(match=>match.league.slug===selected):undefined,
+        }).catch(()=>undefined);
+      }
       return sendCached(200,renderPublicFootball(data,url.searchParams,schedule,catalog,extraOffset),'text/html; charset=utf-8');
     }
     response.setHeader('X-Robots-Tag','noindex');
@@ -124,4 +150,5 @@ export const createPublicFootballHandler=(load:()=>Promise<PublicSnapshot|Public
     return sendCached(200,JSON.stringify(publicData),'application/json; charset=utf-8');
   }catch{return error(503,'Javni fudbalski podaci trenutno nisu dostupni. Pokušajte ponovo kasnije.');}
 };
-export default createPublicFootballHandler();
+export default createPublicFootballHandler(undefined,undefined,undefined,undefined,undefined,
+  date=>readPublicFootballDay(date).then(result=>result.data));

@@ -6,7 +6,6 @@ import {
   getDoc,
   getDocFromServer,
   getDocs,
-  getDocsFromServer,
   limit as queryLimit,
   onSnapshot,
   orderBy,
@@ -23,7 +22,6 @@ import { db } from '../lib/firebase';
 import { Tip, TicketStatus, GlobalStats, TipPublicationStatus, DailyAnalysisItem } from '../types';
 import {
   calculateTotalOdds,
-  formatLocalIsoDate,
   getCorrectedPublicationMetaIfInvalid,
   getMatchEventDate,
   getMatchEventTime,
@@ -42,7 +40,6 @@ import { getCachedQuery, invalidateCachedQueries } from './firestore/queryCache'
 import { deleteDocIfExists, setDocIfChanged } from './firestore/incrementalWrite';
 import { mapActiveTicketForAccess, mapSafePickForPublic, mapTicketForAdmin, mapTicketForFree, mapTicketForPublic, mapTicketForVip } from './tickets/ticketMappers';
 import { formatLeagueName } from '../utils/leagueMapper';
-import { isPublicHistorySnapshotEnabled, readPublicHistorySnapshot, refreshPublicHistorySnapshot } from './publicHistorySnapshot';
 import { getAutomaticProductTicketId, getTicketProductType } from '../utils/ticketProduct';
 import { getDailyAnalysisDates } from '../utils/dailyDates';
 import { getStatsFromSummary, readPublicStatsSummary } from './publicStatsSummary';
@@ -51,8 +48,9 @@ import { updatePublicStatsTicket } from './firestore/publicStatsWrite';
 import { readHistoryPage } from './historyPageService';
 import { preserveProductAdminEdits } from '../utils/productTicketAdminEdits';
 import { activeTicketDateRange, isCurrentActiveTicket } from '../utils/activeTickets';
-import { withTimeout } from '../utils/async';
-import { loadHomepageRecentTickets } from './homepageRecentTickets';
+import { recentHomepageTickets } from './homepageRecentTickets';
+import { readPublicTicketData, readPublicTicketSummary, resetPublicTicketDataCache } from './publicTicketData';
+import { projectSettledPublicTicket, ticketSnapshotDay } from '../utils/publicTicketSnapshot';
 
 const TICKETS_COLLECTION = 'tickets';
 const PUBLIC_TICKETS_COLLECTION = 'publicTickets';
@@ -60,8 +58,6 @@ const PUBLIC_SAFE_PICKS_COLLECTION = 'publicSafePicks';
 const PUBLIC_STATS_TICKETS_COLLECTION = 'publicStatsTickets';
 const PUBLIC_TICKETS_CACHE_KEY = 'tickets:public:all';
 const PUBLIC_VIP_TICKETS_CACHE_KEY = 'tickets:public:vip';
-const PUBLIC_STATS_CACHE_KEY = 'tickets:public:stats';
-const PUBLIC_HOMEPAGE_DATA_CACHE_KEY = 'tickets:public:homepage';
 const PUBLIC_ACTIVE_TICKETS_CACHE_KEY = 'tickets:public:active';
 const PUBLIC_READ_PAGE_SIZE = 100;
 const MAX_PUBLIC_READ_PAGES = 20;
@@ -69,8 +65,6 @@ const MAX_FRONTEND_BULK_WRITES = 500;
 const invalidatePublicTicketCache = () => invalidateCachedQueries(
   PUBLIC_TICKETS_CACHE_KEY,
   PUBLIC_VIP_TICKETS_CACHE_KEY,
-  PUBLIC_STATS_CACHE_KEY,
-  PUBLIC_HOMEPAGE_DATA_CACHE_KEY,
   PUBLIC_ACTIVE_TICKETS_CACHE_KEY,
 );
 
@@ -305,7 +299,6 @@ const activeTicketsQuery = () => {
   return query(getPublicTicketsCollection(), where('date', '>=', first), where('date', '<=', last), orderBy('date', 'desc'), queryLimit(50));
 };
 const currentProductIds = () => getDailyAnalysisDates().flatMap(day => (['elite_ticket', 'safe_pick'] as const).map(type => getAutomaticProductTicketId(day.date, type)));
-const FINISHED_TICKET_STATUSES = [TicketStatus.WON, TicketStatus.LOST, TicketStatus.REFUND] as const;
 
 type StatsFilter = 'all' | 'free' | 'vip' | 'elite_ticket' | 'safe_pick' | 'vip_monthly';
 
@@ -319,7 +312,8 @@ type PublicStatsBundle = {
 export type PublicHomepageData = {
   stats: GlobalStats;
   recentTips: Tip[];
-  recentTipsUseSavedResults: boolean;
+  recentTicketsFreshness: 'current' | 'saved' | 'unavailable';
+  latestTicketDate: string | null;
   latestMonthProfitUnits: number | null;
   yesterdayWonOdds: number | null;
 };
@@ -452,106 +446,13 @@ const readPublishedSafeTips = async (): Promise<Tip[]> => {
   });
 };
 
-const onlyValidStatsTips = (tips: Tip[]) => tips.filter((tip) => isFinishedForStats(tip.status) && hasRealTicketOdds(tip));
-
-const normalizePublicStatsTips = (tips: Tip[]) =>
-  sortTicketsByDate(tips
-    .map((tip) => mapTicketForPublic(normalizeTip(tip)))
-    .filter((tip) => isFinishedForStats(tip.status) && hasRealTicketOdds(tip)));
-
-const mapPublicStatsDocs = (documents: QueryDocumentSnapshot<DocumentData>[]) =>
-  sortTicketsByDate(documents
-    .map((ticketDoc) => mapTicketForPublic(normalizeTip({
-      ...ticketDoc.data(),
-      id: ticketDoc.id,
-    } as Tip)))
-    .filter((tip) => isFinishedForStats(tip.status) && hasRealTicketOdds(tip)));
-
-const readHomepageLiveResults = () => getCachedQuery('tickets:public:homepage-recent-live', async () => {
-  const snapshot = await withTimeout(getDocsFromServer(query(getPublicStatsTicketsCollection(),
-    orderBy('date', 'desc'), queryLimit(30))), 'Current public tickets unavailable.', 4200);
-  return mapPublicStatsDocs(snapshot.docs.filter(record => /^\d{4}-\d{2}-\d{2}$/.test(String(record.data().date ?? ''))));
-}, 15000);
-
-const readRecentPublicStatsTips = async (): Promise<Tip[]> => {
-  const [recentByDateSnapshot, recentByUpdateSnapshot] = await Promise.allSettled([
-    getDocs(query(
-      getPublicStatsTicketsCollection(),
-      orderBy('date', 'desc'),
-      queryLimit(PUBLIC_READ_PAGE_SIZE),
-    )),
-    getDocs(query(
-      getPublicStatsTicketsCollection(),
-      orderBy('updatedAt', 'desc'),
-      queryLimit(PUBLIC_READ_PAGE_SIZE),
-    )),
-  ]);
-
-  return mergeTips(
-    recentByDateSnapshot.status === 'fulfilled' ? mapPublicStatsDocs(recentByDateSnapshot.value.docs) : [],
-    recentByUpdateSnapshot.status === 'fulfilled' ? mapPublicStatsDocs(recentByUpdateSnapshot.value.docs) : [],
-  );
-};
-
-const mergeSnapshotWithRecentPublicStats = async (snapshotTips: Tip[]) => {
-  const normalizedSnapshotTips = normalizePublicStatsTips(snapshotTips);
-  try {
-    return mergeTips(normalizedSnapshotTips, await readRecentPublicStatsTips());
-  } catch {
-    return normalizedSnapshotTips;
-  }
-};
-
-const readPublicStatsTips = async (): Promise<Tip[]> => {
-  return getCachedQuery(PUBLIC_STATS_CACHE_KEY, async () => {
-    const snapshotTips = await readPublicHistorySnapshot();
-    if (snapshotTips.length) {
-      return mergeSnapshotWithRecentPublicStats(snapshotTips);
-    }
-
-    let finishedDailyTips: Tip[] = [];
-    try {
-      finishedDailyTips = onlyValidStatsTips(await readFinishedDailyAnalysisTips());
-    } catch {
-      finishedDailyTips = [];
-    }
-
-    try {
-      const documents = await readPublicCollectionInPages(getPublicStatsTicketsCollection);
-      const statsTips = sortTicketsByDate(documents
-        .map((ticketDoc) => mapTicketForPublic(normalizeTip({
-            ...ticketDoc.data(),
-            id: ticketDoc.id,
-          } as Tip)))
-        .filter((tip) => isFinishedForStats(tip.status) && hasRealTicketOdds(tip)));
-      if (statsTips.length || finishedDailyTips.length) return mergeTips(statsTips, finishedDailyTips);
-    } catch {
-      // Compatibility while newly added public stats rules/index are being deployed.
-    }
-
-    return mergeTips(
-      (await readPublishedSafeTips()).filter((tip) => isFinishedForStats(tip.status) && hasRealTicketOdds(tip)),
-      finishedDailyTips,
-    );
-  });
-};
+const readPublicStatsTips = async (): Promise<Tip[]> =>
+  (await readPublicTicketData())?.tips || [];
 
 const mergeTips = (...groups: Tip[][]) => {
   const byId = new Map<string, Tip>();
   groups.flat().forEach((tip) => byId.set(tip.id, tip));
   return sortTicketsByDate(Array.from(byId.values()));
-};
-
-const readFinishedPublishedTips = async (): Promise<Tip[]> => {
-  const snapshot = await getDocs(query(
-    getTicketsCollection(),
-    where('publicationStatus', '==', TipPublicationStatus.PUBLISHED),
-    where('status', 'in', [...FINISHED_TICKET_STATUSES]),
-  ));
-  return sortTicketsByDate(snapshot.docs.map((ticketDoc) => mapTicketForVip(normalizeTip({
-    ...ticketDoc.data(),
-    id: ticketDoc.id,
-  } as Tip))));
 };
 
 const readPublishedTips = async (): Promise<Tip[]> => {
@@ -606,17 +507,30 @@ export const mockTipsService = {
   },
 
   subscribeActiveTickets: (callback: () => void): (() => void) => {
+    let scheduled: ReturnType<typeof setTimeout> | undefined;
     const onChange = () => {
-      invalidateCachedQueries(PUBLIC_ACTIVE_TICKETS_CACHE_KEY);
-      callback();
+      // A settlement or publication updates several documents together.
+      if (scheduled !== undefined) return;
+      scheduled = setTimeout(() => {
+        scheduled = undefined;
+        invalidateCachedQueries(PUBLIC_ACTIVE_TICKETS_CACHE_KEY);
+        callback();
+      }, 200);
     };
-    const onError = (error: unknown) => { console.error('Active tickets subscription failed:', error); callback(); };
+    const onError = (error: unknown) => { console.error('Active tickets subscription failed:', error); };
     const subscriptions = [
       onSnapshot(activeTicketsQuery(), onChange, onError),
       onSnapshot(query(getPublicTicketsCollection(), where(documentId(), 'in', currentProductIds())), onChange, onError),
       onSnapshot(doc(db, 'settings', 'site'), onChange, onError),
     ];
-    return () => subscriptions.forEach(unsubscribe => unsubscribe());
+    return () => { clearTimeout(scheduled); subscriptions.forEach(unsubscribe => unsubscribe()); };
+  },
+
+  // Called by the already gated administrator editor, only after a confirmed
+  // edit; this read can never affect the shared/public snapshot.
+  readAdminHistoryEditProjection: async (id: string): Promise<Tip | null> => {
+    const projection = await getDocFromServer(getPublicStatsTicketDoc(id));
+    return projection.exists() ? projectSettledPublicTicket({ ...projection.data(), id: projection.id }, ticketSnapshotDay()) : null;
   },
 
   getHistoryPage: readHistoryPage,
@@ -667,11 +581,7 @@ export const mockTipsService = {
   },
 
   refreshVisibleHistoryTips: async (): Promise<Tip[]> => {
-    const refreshed = await refreshPublicHistorySnapshot();
-    if (refreshed.tips.length) {
-      invalidateCachedQueries(PUBLIC_STATS_CACHE_KEY);
-      return mergeSnapshotWithRecentPublicStats(refreshed.tips);
-    }
+    resetPublicTicketDataCache();
     return readPublicStatsTips();
   },
 
@@ -743,32 +653,17 @@ export const mockTipsService = {
   },
 
   getPublicHomepageData: async (): Promise<PublicHomepageData> => {
-    return getCachedQuery(PUBLIC_HOMEPAGE_DATA_CACHE_KEY, async () => {
-      const [summaryStats, recentLive] = await Promise.all([
-        getStatsFromSummary('all'),
-        readHomepageLiveResults().catch(() => null),
-      ]);
-      const statsTips = summaryStats ? [] : await readPublicStatsTips();
-      const stats = summaryStats || calculateStats(statsTips);
-      const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Belgrade' }).format(new Date());
-      const yesterday = new Date();
-      yesterday.setDate(yesterday.getDate() - 1);
-      const yesterdayDate = formatLocalIsoDate(yesterday);
-      const [recent, yesterdayWinner] = await Promise.all([
-        loadHomepageRecentTickets(recentLive, async () => summaryStats ? (await readHistoryPage({ limit: 5 })).tips : statsTips, today),
-        summaryStats
-          ? readHistoryPage({ date: yesterdayDate, status: TicketStatus.WON, limit: 1 }).then(page => page.tips[0], () => undefined)
-          : Promise.resolve(sortTicketsByDate(statsTips).find((tip) => tip.date === yesterdayDate && tip.status === TicketStatus.WON)),
-      ]);
-
-      return {
-        stats,
-        recentTips: recent.tips,
-        recentTipsUseSavedResults: recent.usesSavedResults,
-        latestMonthProfitUnits: stats.monthlyBreakdown[0]?.profitUnits ?? null,
-        yesterdayWonOdds: yesterdayWinner?.totalOdds ?? null,
-      };
-    });
+    const summary = await readPublicTicketSummary();
+    const stats = summary?.stats.all || await getStatsFromSummary('all') || calculateStats([]);
+    const recent = recentHomepageTickets(summary);
+    return {
+      stats,
+      recentTips: recent.tips,
+      recentTicketsFreshness: recent.freshness,
+      latestTicketDate: recent.latestTicketDate,
+      latestMonthProfitUnits: stats.monthlyBreakdown[0]?.profitUnits ?? null,
+      yesterdayWonOdds: recent.freshness === 'current' ? summary?.yesterdayWonOdds ?? null : null,
+    };
   },
 
   resetTips: async (): Promise<void> => {

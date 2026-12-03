@@ -3,7 +3,7 @@ name: App quality
 on:
   pull_request:
     paths:
-      - '.github/workflows/app-quality.yml'
+      - '.github/workflows/**'
       - '.firebaserc'
       - '.vercelignore'
       - 'api/**'
