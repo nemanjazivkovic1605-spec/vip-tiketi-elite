@@ -23,13 +23,14 @@ export default function Dashboard() {
   if (loading || !user) return <DashboardLoading />;
 
   return (
-    <DashboardContent
-      key={JSON.stringify([user.id, isAdmin, canAccessFree, canAccessVip])}
-      user={user}
-      isAdmin={isAdmin}
-      canAccessFree={canAccessFree}
-      canAccessVip={canAccessVip}
-    />
+    <React.Fragment key={JSON.stringify([user.id, isAdmin, canAccessFree, canAccessVip])}>
+      <DashboardContent
+        user={user}
+        isAdmin={isAdmin}
+        canAccessFree={canAccessFree}
+        canAccessVip={canAccessVip}
+      />
+    </React.Fragment>
   );
 }
 
