@@ -7,6 +7,7 @@ on:
       - codex/collector-freshness-dedupe
     paths:
       - 'server/publicFootball/collectorSourceGates.ts'
+      - 'server/publicFootball/collector.ts'
       - 'tests/collector-source-gates.test.ts'
       - '.github/workflows/collector-source-gates-tests.yml'
 
