@@ -14,6 +14,7 @@ export const COLLECTOR_LOOKAHEAD_DAYS = 14;
 export const COLLECTOR_MAX_RESULT_AGE_DAYS = 10;
 export const COLLECTOR_MIN_RECENT_RESULTS = 3;
 
+import { collectorFixtureIdentity } from './collectorSourceGates.js';
 export { shouldWritePublicCollector } from './collectorSourceGates.js';
 
 export type CollectorDataset = { name: string; state: 'available' | 'unavailable' | 'error'; records: MatchObservation[]; reason?: string };
@@ -23,7 +24,7 @@ const complete = (score: { home: number | null; away: number | null }) => Number
 const identity = (match: PublicMatch) => [match.league.slug, match.season.slice(0, 4), nameKey(match.homeTeam), nameKey(match.awayTeam), match.date].join(':');
 const observationIdentity = (row: MatchObservation, date: string) => {
   const league = englishLeague(row.league.name);
-  return hashId(row.provider, league?.id || nameKey(row.league.name), row.season, nameKey(row.home.name), nameKey(row.away.name), date);
+  return collectorFixtureIdentity(league?.id || nameKey(row.league.name), row.season, row.home.name, row.away.name, date);
 };
 const facts = (match: PublicMatch) => JSON.stringify({ ...match, checkedAt: null });
 const isScorePair = (value: unknown) => !!value && typeof value === 'object' && !Array.isArray(value)
