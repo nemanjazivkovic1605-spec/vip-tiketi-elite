@@ -58,18 +58,18 @@ export default function Register() {
             <UserPlus className="text-gold-500" size={32} />
           </div>
           <h2 className="text-3xl font-display font-bold mb-2">Napravi nalog</h2>
-          <p className="text-neutral-500">Kreiraj besplatan nalog i potvrdi email za pristup FREE tipovima.</p>
+          <p className="text-neutral-500">Kreiraj besplatan nalog i potvrdi email za pristup FREE tipovima. VIP pristup se aktivira nakon odobrenja administratora.</p>
         </div>
 
         {error && (
-          <div className="mb-6 p-4 bg-red-500/10 border border-red-500/20 text-red-500 text-sm rounded-xl flex items-center gap-3">
+          <div role="alert" className="mb-6 p-4 bg-red-500/10 border border-red-500/20 text-red-500 text-sm rounded-xl flex items-center gap-3">
             <AlertCircle size={18} />
             {error}
           </div>
         )}
 
         {success && (
-          <div className="mb-6 p-4 bg-green-500/10 border border-green-500/20 text-green-400 text-sm rounded-xl flex items-start gap-3">
+          <div role="status" aria-live="polite" className="mb-6 p-4 bg-green-500/10 border border-green-500/20 text-green-400 text-sm rounded-xl flex items-start gap-3">
             <CheckCircle size={18} className="mt-0.5 shrink-0" />
             <span>Registracija je uspešna. Poslali smo verifikacioni email. Potvrdite email adresu za pristup FREE tipovima.</span>
           </div>
@@ -77,10 +77,11 @@ export default function Register() {
 
         <form onSubmit={handleSubmit} className="space-y-6">
           <div className="space-y-2">
-            <label className="text-sm font-semibold text-neutral-400 pl-1">Ime / username</label>
+            <label htmlFor="register-name" className="text-sm font-semibold text-neutral-400 pl-1">Ime / username</label>
             <div className="relative group">
               <User className="absolute left-4 top-1/2 -translate-y-1/2 text-neutral-600 group-focus-within:text-gold-500 transition-colors" size={20} />
               <input
+                id="register-name"
                 type="text"
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
@@ -91,10 +92,11 @@ export default function Register() {
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-semibold text-neutral-400 pl-1">Email adresa</label>
+            <label htmlFor="register-email" className="text-sm font-semibold text-neutral-400 pl-1">Email adresa</label>
             <div className="relative group">
               <Mail className="absolute left-4 top-1/2 -translate-y-1/2 text-neutral-600 group-focus-within:text-gold-500 transition-colors" size={20} />
               <input
+                id="register-email"
                 type="email"
                 required
                 value={email}
@@ -106,10 +108,11 @@ export default function Register() {
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-semibold text-neutral-400 pl-1">Lozinka</label>
+            <label htmlFor="register-password" className="text-sm font-semibold text-neutral-400 pl-1">Lozinka</label>
             <div className="relative group">
               <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-neutral-600 group-focus-within:text-gold-500 transition-colors" size={20} />
               <input
+                id="register-password"
                 type="password"
                 required
                 minLength={6}
@@ -122,10 +125,11 @@ export default function Register() {
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-semibold text-neutral-400 pl-1">Potvrdi lozinku</label>
+            <label htmlFor="register-confirm-password" className="text-sm font-semibold text-neutral-400 pl-1">Potvrdi lozinku</label>
             <div className="relative group">
               <CheckCircle className="absolute left-4 top-1/2 -translate-y-1/2 text-neutral-600 group-focus-within:text-gold-500 transition-colors" size={20} />
               <input
+                id="register-confirm-password"
                 type="password"
                 required
                 minLength={6}
