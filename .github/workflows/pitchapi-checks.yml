@@ -3,6 +3,7 @@ name: PitchAPI integration checks
 on:
   pull_request:
     paths:
+      - tests/client-env-boundary.test.ts
       - 'api/football-providers.ts'
       - 'server/footballProviders/**'
       - 'server/http/apiDispatcher.ts'
