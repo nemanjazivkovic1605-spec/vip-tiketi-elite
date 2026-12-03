@@ -65,7 +65,7 @@ export function buildPublicFootballPage(snapshot:PublicSnapshot,page:PublicFootb
   const directoryTotal=page==='teams'?teams.length:pairs.length;
   return{page,today,filters,leagues:snapshot.leagues,league,match,aggregate:publicAggregate(scope),rows:page==='finder'?rows.slice(filters.offset,filters.offset+PUBLIC_PAGE_SIZE):rows,results:resultScope.slice(resultOffset,resultOffset+30),resultsTotal:resultScope.length,resultsMore:resultScope.length>resultOffset+30,h2h,
     home10:match?publicTeamForm(snapshot.matches,match.homeTeam,match,10):null,away10:match?publicTeamForm(snapshot.matches,match.awayTeam,match,10):null,
-    total,hasMore:total>upcomingOffset+PUBLIC_PAGE_SIZE,lastUpdatedAt:snapshot.lastUpdatedAt,collectorSync:snapshot.collectorSync,truncated:snapshot.truncated,
+    total,hasMore:total>upcomingOffset+PUBLIC_PAGE_SIZE,lastUpdatedAt:snapshot.lastUpdatedAt,truncated:snapshot.truncated,
     teams:teams.slice(filters.offset,filters.offset+PUBLIC_PAGE_SIZE),team,teamSummary:team?publicTeamSummary(scope,team,now):null,
     pairs:pairs.slice(filters.offset,filters.offset+PUBLIC_PAGE_SIZE),pair,directoryTotal,directoryMore:directoryTotal>filters.offset+PUBLIC_PAGE_SIZE,
     unavailableLeagues:['National League North / South','Isthmian Premier','Northern Premier','Southern Premier Central / South'],

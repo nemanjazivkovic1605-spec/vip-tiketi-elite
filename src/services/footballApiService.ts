@@ -102,14 +102,7 @@ const requestJson = async <T>(path: string, params?: Record<string, string | und
     const response = await fetch(url.toString(), { signal });
 
     if (!response.ok) {
-      if (response.status === 403) {
-        throw new Error('Takmicenje nije dostupno na ovom API planu ili token nema pristup.');
-      }
-      if (response.status === 429) {
-        throw new Error('API limit je istekao za football-data.org.');
-      }
-      const payload = await response.json().catch(() => ({})) as { error?: string };
-      throw new Error(payload.error || `Football API request failed: ${response.status}`);
+      throw new Error('Sportski podaci trenutno nisu dostupni.');
     }
 
     return response.json() as Promise<T>;
@@ -235,7 +228,7 @@ export const footballApiService = {
         issues.push({
           competitionCode: competition.code,
           competitionName: competition.name,
-          message: error instanceof Error ? error.message : 'Takmičenje nije dostupno na ovom API planu.',
+          message: error instanceof Error ? error.message : 'Podaci za ovo takmičenje trenutno nisu dostupni.',
         });
         return [];
       }

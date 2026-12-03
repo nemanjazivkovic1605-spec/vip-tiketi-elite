@@ -107,7 +107,7 @@ export default function Stats() {
       });
     } catch (error) {
       console.error('Statistics load failed:', error);
-      setLoadError(error instanceof Error ? error.message : 'Statistika trenutno nije dostupna.');
+      setLoadError('Statistika trenutno nije dostupna.');
     } finally {
       if (showLoading) setLoading(false);
     }
@@ -135,7 +135,7 @@ export default function Stats() {
     setMonthLoading(Boolean(selectedMonth && monthDetailsVisible));
     if (selectedMonth && monthDetailsVisible) void mockTipsService.getHistoryPage({ month: selectedMonth.key, category: statsFilter }).then((page) => {
       if (active) { setMonthTips(page.tips); setMonthCursor(page.cursor); setMonthHasMore(page.hasMore); }
-    }).catch((error) => { if (active) setLoadError(error instanceof Error ? error.message : 'Pregled meseca nije dostupan.'); })
+    }).catch((error) => { if (active) setLoadError('Statistika trenutno nije dostupna.'); })
       .finally(() => { if (active && version === monthRequest.current) setMonthLoading(false); });
     return () => { active = false; monthRequest.current++; };
   }, [selectedMonth?.key, statsFilter, refreshVersion, monthDetailsVisible]);
@@ -547,7 +547,7 @@ export default function Stats() {
             </div>
           )}
           {monthHasMore && (
-            <button type="button" disabled={monthLoading} onClick={() => void loadMonthPage().catch((error) => setLoadError(String(error)))} className="mt-5 rounded-full border border-gold-500/30 px-5 py-2 text-sm text-gold-300 disabled:opacity-50">
+            <button type="button" disabled={monthLoading} onClick={() => void loadMonthPage().catch(() => setLoadError('Pregled meseca trenutno nije dostupan.'))} className="mt-5 rounded-full border border-gold-500/30 px-5 py-2 text-sm text-gold-300 disabled:opacity-50">
               Ucitaj jos tiketa
             </button>
           )}

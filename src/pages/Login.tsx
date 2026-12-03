@@ -3,7 +3,8 @@ import { motion } from 'motion/react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { LogIn, Mail, Lock, AlertCircle, Loader2 } from 'lucide-react';
-import { authService, getFirebaseErrorDetails } from '../services/authService';
+import { authService } from '../services/authService';
+import { publicAuthError } from '../utils/publicAuthError';
 import { safeLoginRedirect } from '../utils/loginRedirect';
 
 export default function Login() {
@@ -32,9 +33,7 @@ export default function Login() {
         navigate(safeLoginRedirect(searchParams.get('next')));
       }
     } catch (err) {
-      const details = getFirebaseErrorDetails(err);
-      console.error('Firebase login error:', details);
-      setError(details.message || 'Neispravna email adresa ili lozinka.');
+      setError(publicAuthError(err, 'Prijava trenutno nije dostupna. Pokušajte ponovo.'));
     } finally {
       setLoading(false);
     }
@@ -54,9 +53,7 @@ export default function Login() {
       await authService.resetPassword(email);
       setSuccess('Link za reset lozinke je poslat na vašu email adresu.');
     } catch (err) {
-      const details = getFirebaseErrorDetails(err);
-      console.error('Firebase password reset error:', details);
-      setError(details.message || 'Reset lozinke nije uspeo.');
+      setError(publicAuthError(err, 'Reset lozinke nije uspeo. Pokušajte ponovo.'));
     } finally {
       setResetLoading(false);
     }

@@ -184,7 +184,7 @@ export default function Tickets() {
       if (request === requestVersion.current) {
         setPurchaseAccess({ userId: '', ids: [] });
         setPurchaseError('');
-        setLoadError(error instanceof Error ? error.message : 'Istorija trenutno nije dostupna.');
+        setLoadError('Istorija trenutno nije dostupna.');
       }
     } finally {
       if (request === requestVersion.current) setLoading(false);
@@ -215,7 +215,7 @@ export default function Tickets() {
       setVisibleCount((count) => count + HISTORY_PAGE_SIZE);
       setPageCursor(page.cursor);
       setHasMoreTips(page.hasMore);
-    } catch (error) { setLoadError(error instanceof Error ? error.message : 'Istorija trenutno nije dostupna.'); }
+    } catch (error) { setLoadError('Istorija trenutno nije dostupna.'); }
     finally { setLoadingMore(false); }
   };
 

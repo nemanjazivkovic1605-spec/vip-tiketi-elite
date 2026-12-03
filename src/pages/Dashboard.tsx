@@ -36,7 +36,7 @@ export default function Dashboard() {
       setStats(s);
     } catch (error) {
       console.error('Dashboard load failed:', error);
-      setLoadError(error instanceof Error ? error.message : 'Dashboard trenutno nije dostupan.');
+      setLoadError('Pregled naloga trenutno nije dostupan.');
     } finally {
       if (showLoading) setLoading(false);
     }

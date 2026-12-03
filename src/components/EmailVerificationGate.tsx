@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { MailCheck, RefreshCw, AlertCircle } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useAuth } from '../hooks/useAuth';
-import { getFirebaseErrorDetails } from '../services/authService';
+import { publicAuthError } from '../utils/publicAuthError';
 
 type EmailVerificationGateProps = {
   children?: React.ReactNode;
@@ -27,8 +27,7 @@ export default function EmailVerificationGate({ children }: EmailVerificationGat
       await resendVerificationEmail();
       setMessage('Verifikacioni email je poslat. Proverite inbox i spam folder.');
     } catch (err) {
-      const details = getFirebaseErrorDetails(err);
-      setError(details.message || 'Verifikacioni email nije poslat. Pokušajte ponovo.');
+      setError(publicAuthError(err, 'Verifikacioni email nije poslat. Pokušajte ponovo.'));
     } finally {
       setLoading(null);
     }
@@ -46,8 +45,7 @@ export default function EmailVerificationGate({ children }: EmailVerificationGat
         setError('Email još nije potvrđen. Kliknite link iz inboxa, pa pokušajte ponovo.');
       }
     } catch (err) {
-      const details = getFirebaseErrorDetails(err);
-      setError(details.message || 'Provera email verifikacije nije uspela.');
+      setError(publicAuthError(err, 'Provera email verifikacije nije uspela.'));
     } finally {
       setLoading(null);
     }

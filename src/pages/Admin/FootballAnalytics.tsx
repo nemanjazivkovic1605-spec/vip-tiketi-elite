@@ -53,6 +53,24 @@ type SourceDryRun = {
   blockedPublic: Array<{ id: string; reason: string | null }>;
   note: string;
 };
+type PublicDiagnostics = {
+  status: 'fresh' | 'stale' | 'fallback' | 'partial' | 'unverified' | 'unavailable';
+  checkedAt: string;
+  lastAttemptAt: string | null;
+  lastSuccessfulRefreshAt: string | null;
+  latestResultDate: string | null;
+};
+const publicScheduleStatus: Record<PublicDiagnostics['status'], string> = {
+  fresh: 'Javni raspored je osvežen.',
+  stale: 'Zastoj: poslednje uspešno osvežavanje starije je od 36 sati.',
+  fallback: 'Javni raspored koristi rezervnu kopiju; izvor nije dostupan.',
+  partial: 'Javni raspored je delimično osvežen.',
+  unverified: 'Nema potvrde da je javni raspored uspešno osvežen.',
+  unavailable: 'Javni raspored trenutno nije dostupan iz izvora niti rezervne kopije.',
+};
+const formatSyncTime = (value: string) => new Intl.DateTimeFormat('sr-Latn-RS', {
+  dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Belgrade',
+}).format(new Date(value));
 const stateNames: Record<CoverageRow["state"], string> = {
   unverified: "Još nije provereno",
   queued: "U redu za uvoz",
@@ -83,6 +101,8 @@ export default function FootballAnalytics() {
     [fixtures, setFixtures] = useState<FixturePage | null>(null);
   const [registrySources, setRegistrySources] = useState<SourceRegistryEntry[]>([]),
     [sourceDryRun, setSourceDryRun] = useState<SourceDryRun | null>(null);
+  const [publicDiagnostics, setPublicDiagnostics] = useState<PublicDiagnostics | null>(null);
+  const [diagnosticsUnavailable, setDiagnosticsUnavailable] = useState(false);
   const sourcePolicyAvailable = Boolean(overview?.database.ready);
   const [detail, setDetail] = useState<MatchAnalysis | null>(null),
     [selected, setSelected] = useState(""),
@@ -123,6 +143,13 @@ export default function FootballAnalytics() {
     void analyticsRequest<{ sources: SourceRegistryEntry[] }>("source-registry", {}, "GET", c.signal)
       .then((result) => { if (!c.signal.aborted && result.sources?.length) setRegistrySources((current) => current.length ? current : result.sources); })
       .catch(() => undefined);
+    return () => c.abort();
+  }, []);
+  useEffect(() => {
+    const c = new AbortController();
+    void analyticsRequest<PublicDiagnostics>("public-diagnostics", {}, "GET", c.signal)
+      .then((report) => { if (!c.signal.aborted) setPublicDiagnostics(report); })
+      .catch(() => { if (!c.signal.aborted) setDiagnosticsUnavailable(true); });
     return () => c.abort();
   }, []);
   useEffect(() => {
@@ -329,6 +356,17 @@ export default function FootballAnalytics() {
             {message}
           </p>
         )}
+        <section aria-label="Stanje javnog rasporeda" className="space-y-1 rounded-lg border border-white/15 p-4 text-sm">
+          <h2 className="font-semibold">Stanje javnog rasporeda</h2>
+          {publicDiagnostics ? (
+            <>
+              <p>{publicScheduleStatus[publicDiagnostics.status]}</p>
+              {publicDiagnostics.lastSuccessfulRefreshAt && <p>Poslednje uspešno osvežavanje: {formatSyncTime(publicDiagnostics.lastSuccessfulRefreshAt)}</p>}
+              {publicDiagnostics.lastAttemptAt && publicDiagnostics.lastAttemptAt !== publicDiagnostics.lastSuccessfulRefreshAt && <p>Poslednji pokušaj: {formatSyncTime(publicDiagnostics.lastAttemptAt)}</p>}
+              {publicDiagnostics.latestResultDate && <p>Datum poslednjeg rezultata iz izvora: {publicDiagnostics.latestResultDate}</p>}
+            </>
+          ) : <p>{diagnosticsUnavailable ? "Administratorska provera nije dostupna. Koristite nalog sa potvrđenim emailom." : "Proveravam stanje…"}</p>}
+        </section>
         {overview && !overview.database.configured && (
           <div className="rounded-lg border border-amber-500/25 p-4 text-sm text-amber-200">
             {overview.database.message}

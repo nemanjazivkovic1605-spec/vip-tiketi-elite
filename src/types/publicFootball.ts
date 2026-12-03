@@ -85,7 +85,6 @@ export type PublicFootballPageData = {
   total: number;
   hasMore: boolean;
   lastUpdatedAt: string | null;
-  collectorSync?: PublicSnapshot['collectorSync'];
   truncated: boolean;
   dataSnapshotAt?: string;
   dataStale?: boolean;

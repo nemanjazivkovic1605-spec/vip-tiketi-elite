@@ -61,7 +61,7 @@ export default async function handler(request: IncomingMessage, response: Server
   }
   if (!pitchKey() || pitchKey()!.startsWith('pk_test_')) {
     response.statusCode = 503;
-    response.end(JSON.stringify({ error: 'PitchAPI nije aktiviran.' }));
+    response.end(JSON.stringify({ error: 'Sportski podaci trenutno nisu dostupni.' }));
     return;
   }
   try {
@@ -99,6 +99,6 @@ export default async function handler(request: IncomingMessage, response: Server
     console.warn('[PitchAPI]', { operation: matchId ? 'stats' : 'date', reason });
     response.setHeader('Cache-Control', 'no-store');
     response.statusCode = 502;
-    response.end(JSON.stringify({ error: 'PitchAPI trenutno nije dostupan.' }));
+    response.end(JSON.stringify({ error: 'Sportski podaci trenutno nisu dostupni.' }));
   }
 }

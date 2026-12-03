@@ -66,6 +66,7 @@ export const createAnalyticsHandler =
     cron = isCronRequest,
     publicHandler = async (request:IncomingMessage,response:ServerResponse) => (await import('../server/publicFootball/http.js')).default(request,response),
     collectorHandler = publicCollectorHandler,
+    publicDiagnostics = async () => (await import('../server/publicFootball/http.js')).readPublicFootballDiagnostics(),
   ) =>
   async (request: IncomingMessage, response: ServerResponse) => {
     response.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -78,10 +79,15 @@ export const createAnalyticsHandler =
     if (action === 'public-sync-status' || action === 'public-sync-ingest')
       return collectorHandler(request, response, action);
     const scheduled = action === "sync" && cron(request);
-    if (!scheduled && !(await authorize(request)))
+    if (!scheduled && !(await authorize(request, { requireVerifiedEmail: action === 'public-diagnostics' })))
       return send(response, 403, {
         error: "Ovaj analizator je dostupan samo administratoru.",
       });
+    if (action === 'public-diagnostics') {
+      response.setHeader('Vary', 'Authorization');
+      if (request.method !== 'GET') return send(response, 405, { error: 'Method not allowed.' });
+      return send(response, 200, await publicDiagnostics());
+    }
     if (action === 'source-registry') {
       if (request.method !== 'GET') return send(response, 405, { error: 'Method not allowed.' });
       return send(response, 200, { sources: await sourceRegistry(), databaseChecked: false, registryOnly: true });

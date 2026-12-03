@@ -3,7 +3,7 @@ import { motion } from 'motion/react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { UserPlus, Mail, Lock, User, AlertCircle, Loader2, CheckCircle } from 'lucide-react';
-import { getFirebaseErrorDetails } from '../services/authService';
+import { publicAuthError } from '../utils/publicAuthError';
 
 export default function Register() {
   const { register } = useAuth();
@@ -38,9 +38,7 @@ export default function Register() {
       setConfirmPassword('');
       setDisplayName('');
     } catch (err) {
-      const details = getFirebaseErrorDetails(err);
-      console.error('Registration error:', details, err);
-      setError(`Greška prilikom registracije: ${details.message} Kod: ${details.code}`);
+      setError(publicAuthError(err, 'Registracija trenutno nije dostupna. Pokušajte ponovo.'));
     } finally {
       setLoading(false);
     }

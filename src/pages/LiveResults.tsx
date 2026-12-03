@@ -30,7 +30,7 @@ export default function LiveResults() {
         setPitchAvailable(result.pitchAvailable);
       }
     } catch (failure) {
-      if (id === requestId.current) setError(failure instanceof Error ? failure.message : 'Rezultati trenutno nisu dostupni.');
+      if (id === requestId.current) setError('Rezultati trenutno nisu dostupni.');
     } finally {
       if (id === requestId.current) setLoading(false);
     }

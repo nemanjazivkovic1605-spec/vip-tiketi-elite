@@ -488,7 +488,7 @@ export default function DailyTips() {
         if (!cancelled) setItemsByDate(Object.fromEntries(entries));
       } catch (error) {
         console.error('Daily tips load failed:', error);
-        if (!cancelled) setLoadError(error instanceof Error ? error.message : 'Dnevni tipovi trenutno nisu dostupni.');
+        if (!cancelled) setLoadError('Dnevni tipovi trenutno nisu dostupni.');
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -506,7 +506,7 @@ export default function DailyTips() {
       setItemsByDate(Object.fromEntries(await getAnalyses()));
     } catch (error) {
       console.error('Daily tips refresh failed:', error);
-      setLoadError(error instanceof Error ? error.message : 'Dnevni tipovi trenutno nisu dostupni.');
+      setLoadError('Dnevni tipovi trenutno nisu dostupni.');
     }
   };
 

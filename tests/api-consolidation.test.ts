@@ -103,6 +103,11 @@ test('football-data keeps query validation, GET-only methods, response shape and
   assert.equal(failure.statusCode, 503);
   assert.deepEqual(failure.json, { error: 'Sportski podaci trenutno nisu dostupni.' });
   assert.equal(failure.headers['cache-control'], 'no-store');
+  const provider400 = createFootballDataHandler(async () => { throw new SportsApiError('API key upstream reason', 400); });
+  const providerFailure = await call(provider400, request('/api/football-data'));
+  assert.equal(providerFailure.statusCode, 400);
+  assert.deepEqual(providerFailure.json, { error: 'Sportski podaci trenutno nisu dostupni.' });
+
 });
 
 test('fixture-result retains admin protection, parsed and streamed bodies and result shape', async () => {

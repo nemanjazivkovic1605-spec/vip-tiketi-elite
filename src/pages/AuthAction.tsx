@@ -5,7 +5,7 @@ import { applyActionCode, checkActionCode, confirmPasswordReset, reload, verifyP
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { AlertCircle, CheckCircle2, Loader2, Lock, Mail, ShieldCheck } from 'lucide-react';
 import { auth, db } from '../lib/firebase';
-import { getFirebaseErrorDetails } from '../services/authService';
+import { publicAuthError } from '../utils/publicAuthError';
 import { MembershipStatus } from '../types';
 
 type ActionState = 'loading' | 'ready' | 'success' | 'error';
@@ -102,7 +102,7 @@ export default function AuthAction() {
                 updatedAt: serverTimestamp(),
               }, { merge: true });
             })().catch((syncError) => {
-              console.error('Verified user profile sync failed:', getFirebaseErrorDetails(syncError));
+              if (import.meta.env.DEV) console.error('Verified user profile sync failed:', syncError);
             });
           }
 
@@ -125,12 +125,10 @@ export default function AuthAction() {
           return;
         }
 
-        setMessage('Ovaj tip Firebase Auth linka nije podržan.');
+        setMessage('Ovaj link nije podržan.');
         setState('error');
       } catch (error) {
-        const details = getFirebaseErrorDetails(error);
-        console.error('Firebase auth action error:', details);
-        setMessage(details.message || 'Link nije validan ili je istekao. Zatražite novi email.');
+        setMessage(publicAuthError(error, 'Link nije validan ili je istekao. Zatražite novi email.'));
         setState('error');
       }
     };
@@ -165,9 +163,7 @@ export default function AuthAction() {
       setState('success');
       window.setTimeout(() => navigate('/login?passwordReset=success', { replace: true }), 2200);
     } catch (error) {
-      const details = getFirebaseErrorDetails(error);
-      console.error('Firebase confirm password reset error:', details);
-      setMessage(details.message || 'Reset lozinke nije uspeo.');
+      setMessage(publicAuthError(error, 'Reset lozinke nije uspeo. Pokušajte ponovo.'));
       setState('error');
     } finally {
       setSubmitting(false);

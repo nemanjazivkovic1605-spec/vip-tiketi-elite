@@ -14,6 +14,28 @@ export { publicFootballSitemap } from './sitemaps.js';
 const snapshot=publicSnapshotCache(loadPublicSnapshot,60*60_000,30_000,buildLocalOpenFootballFallback());
 export const clearPublicFootballCache=()=>snapshot.clear();
 export const publicFootballCacheStats=()=>snapshot.stats();
+const isReadResult=(value:PublicSnapshot|PublicSnapshotRead):value is PublicSnapshotRead=>'snapshot'in value&&'stale'in value;
+
+// The public projection never receives operational metadata. Only the authorized
+// analytics action calls this read-only diagnostic.
+export const readPublicFootballDiagnostics=async(
+  load:()=>Promise<PublicSnapshotRead>=()=>snapshot.readWithStatus(),now=new Date(),
+)=>{
+  try {
+    const {snapshot:value,stale}=await load();
+    const sync=value.collectorSync;
+    const completedAt=Date.parse(sync?.completedAt??'');
+    const age=now.getTime()-completedAt;
+    const valid=Number.isFinite(age)&&age>=-5*60_000;
+    const status=stale?'fallback':!valid?'unverified':sync?.status==='partial'?'partial'
+      :sync?.status!=='complete'?'unverified':age>=36*3_600_000?'stale':'fresh';
+    return {status,checkedAt:now.toISOString(),lastAttemptAt:valid?new Date(completedAt).toISOString():null,
+      lastSuccessfulRefreshAt:valid&&sync?.status==='complete'?new Date(completedAt).toISOString():null,
+      latestResultDate:/^\d{4}-\d{2}-\d{2}$/.test(sync?.freshestFinishedDate??'')?sync?.freshestFinishedDate??null:null};
+  }catch{
+    return {status:'unavailable',checkedAt:now.toISOString(),lastAttemptAt:null,lastSuccessfulRefreshAt:null,latestResultDate:null};
+  }
+};
 export const createPublicFootballHandler=(load:()=>Promise<PublicSnapshot|PublicSnapshotRead>=()=>snapshot.readWithStatus(),clock=()=>new Date())=>async(request:IncomingMessage,response:ServerResponse)=>{
   response.setHeader('X-Content-Type-Options','nosniff');response.setHeader('Referrer-Policy','strict-origin-when-cross-origin');
   const url=new URL(request.url||'/','https://eliteviptips.com');
@@ -43,7 +65,6 @@ export const createPublicFootballHandler=(load:()=>Promise<PublicSnapshot|Public
   try{parseFinderFilters(action==='overview'||action==='finder'?url.searchParams:new URLSearchParams(),now);}catch(value){return error(400,(value as Error).message);}
   try{
     const loaded=await load();
-    const isReadResult=(value:PublicSnapshot|PublicSnapshotRead):value is PublicSnapshotRead=>'snapshot'in value&&'stale'in value;
     const freshness=isReadResult(loaded)?loaded:null;
     const value=freshness?freshness.snapshot:loaded as PublicSnapshot;
     response.setHeader('Cache-Control','public, max-age=0, s-maxage=3600, stale-while-revalidate=86400, stale-if-error=604800');
@@ -67,7 +88,6 @@ export const createPublicFootballHandler=(load:()=>Promise<PublicSnapshot|Public
     if(action==='league'&&!data.league||action==='match'&&!data.match||action==='team'&&!data.team||action==='pair'&&!data.pair)return error(404,'Za ovaj izbor nema javno dostupnih podataka.');
     if(html&&data.pair&&route&&url.pathname!==pairPath(data.pair.first,data.pair.second))return redirect(pairPath(data.pair.first,data.pair.second));
     if(html){
-      if(freshness?.stale)data.dataStale=true;
       response.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'");
       return sendCached(200,renderPublicFootball(data,url.searchParams),'text/html; charset=utf-8');
     }
