@@ -13,8 +13,13 @@ export function createFootballDataHandler(resolve = resolveFootballData) {
       response.end(JSON.stringify(payload));
     } catch (error) {
       response.setHeader('Cache-Control', 'no-store');
-      response.statusCode = error instanceof SportsApiError ? error.status : 502;
-      response.end(JSON.stringify({ error: error instanceof SportsApiError ? error.message : 'Sportski podaci trenutno nisu dostupni.' }));
+      const status = error instanceof SportsApiError ? error.status : 502;
+      // Only local request-validation errors are safe to explain publicly; keep provider/config failures generic.
+      const message = error instanceof SportsApiError && error.status === 400
+        ? error.message
+        : 'Sportski podaci trenutno nisu dostupni.';
+      response.statusCode = status;
+      response.end(JSON.stringify({ error: message }));
     }
   };
 }
