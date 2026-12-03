@@ -45,6 +45,8 @@ export default async function handler(request: IncomingMessage, response: Server
     const products = await runProductPublication(db, requestedDate || today, dryRun, new Date(), Math.min(deadline, Date.now() + 120000))
       .catch(() => ({ date: requestedDate || today, saved: 0, failed: 1, error: 'Elite/Safe objava trenutno nije dostupna. Provera singlova se nastavlja.' }));
     if (url.searchParams.get('mode') === 'products') return sendJson(response, (products as any).failed ? 502 : 200, products);
+    const siteSettings = await db.collection('settings').doc('site').get();
+    const dailyFreeLimit = siteSettings.data()?.dailyFreeLimit;
     for (const date of dates) {
       if (Date.now() >= deadline - 5000) {
         results.push({ date, saved: 0, failed: 1, error: 'Dostignut je vremenski budzet. Preostala dnevna mesta ostaju slobodna za sledece pokretanje.' });
@@ -55,14 +57,14 @@ export default async function handler(request: IncomingMessage, response: Server
       ]);
       const reserved = new Map<string, any>((manifest.data()?.published || []).map((item: any) => [item.id, item]));
       existing.docs.forEach((doc) => reserved.set(doc.id, dailyReservation(doc.id, doc.data() as any)));
-      if (!publicationSlots([...reserved.values()]).length) {
+      if (!publicationSlots([...reserved.values()], dailyFreeLimit).length) {
         results.push({ date, saved: 0, fetched: 0, skippedManualOverride: existing.docs.filter((doc) => doc.data().manualOverride).length, message: 'Dnevni predlozi su već objavljeni.' });
         continue;
       }
       try {
         const data = await loadDailyCandidates(date, new Date(), deadline);
         if (dryRun) {
-          const picks = selectDailyPublicationCandidates(date, data.candidates, [...reserved.values()]);
+          const picks = selectDailyPublicationCandidates(date, data.candidates, [...reserved.values()], new Date(), dailyFreeLimit);
           results.push({ date, saved: 0, fixtures: data.fixtures, upcoming: data.upcoming, oddsPages: data.oddsPages,
             warnings: data.warnings, picks, plannedWrites: picks.length ? picks.length * 4 + 2 : 0 });
           continue;
