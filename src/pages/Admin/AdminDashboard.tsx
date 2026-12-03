@@ -1691,7 +1691,8 @@ export default function AdminDashboard() {
       {/* Main Content */}
       <main className="flex-1 overflow-y-auto max-h-screen">
         {/* Top Header */}
-        <header className="sticky top-0 z-40 bg-neutral-950/85 backdrop-blur-xl border-b border-white/10 px-5 py-4 md:px-8 flex items-center justify-between">
+        {/* Keep the open notification popover above the desktop ticket builder, but below dialogs. */}
+        <header className={`sticky top-0 bg-neutral-950/85 backdrop-blur-xl border-b border-white/10 px-5 py-4 md:px-8 flex items-center justify-between ${showNotifications ? 'z-[56]' : 'z-40'}`}>
             <button 
               type="button"
               ref={mobileMenuButtonRef}

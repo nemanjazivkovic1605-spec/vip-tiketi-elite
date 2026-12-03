@@ -56,3 +56,16 @@ test('locked ticket analysis dialog has a close button with a full touch hit are
   assert.match(button, /setAccessMessage\(''\)/);
   assert.match(button, /\bh-11 w-11\b/);
 });
+
+test('admin notifications above desktop ticket builder stay below modal overlays', () => {
+  const admin = readFileSync(resolve(root, 'src/pages/Admin/AdminDashboard.tsx'), 'utf8');
+  const builder = Number(admin.match(/xl:fixed[^"\n]+xl:z-\[(\d+)\]/)?.[1]);
+  const notificationLayer = Number(admin.match(/showNotifications \? 'z-\[(\d+)\]' : 'z-40'/)?.[1]);
+  assert.ok(notificationLayer > builder && notificationLayer < 60);
+});
+
+test('ticker duplicate is hidden from assistive technology and skipped by Tab', () => {
+  const home = readFileSync(resolve(root, 'src/components/home/HomeLandingComponents.tsx'), 'utf8');
+  assert.match(home, /elite-ticker-group" aria-hidden=\{hidden \|\| undefined\}/);
+  assert.match(home, /tabIndex=\{hidden \? -1 : undefined\}/);
+});

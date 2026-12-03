@@ -60,6 +60,7 @@ export function TopNoticeBar({
         <React.Fragment key={`${item.label}-${item.value}`}>
           <Link
             to={item.target}
+            tabIndex={hidden ? -1 : undefined}
             className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap px-4 py-2.5 text-[10px] font-black uppercase tracking-wider text-neutral-300 transition-colors hover:text-gold-300 md:px-5 md:text-[11px]"
           >
             <span>{item.label}</span>
