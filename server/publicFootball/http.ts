@@ -1,7 +1,7 @@
 import type { IncomingMessage,ServerResponse } from 'node:http';
 import { publicSnapshotCache,type PublicSnapshotRead } from './store.js';
 import { loadPublicSnapshot } from './databaseRouter.js';
-import { buildPublicFootballPage,parseFinderFilters } from './model.js';
+import { buildPublicFootballPage,parseFinderFilters,verifiedScheduleLeagues } from './model.js';
 import { renderPublicFootball,renderPublicError } from './view.js';
 import type { PublicSnapshot,PublicFootballPageData } from '../../src/types/publicFootball.js';
 import { createHash } from 'node:crypto';
@@ -9,7 +9,9 @@ import { leaguePath,matchPath,pairPath,publicSlug } from './paths.js';
 import { publicFootballRoute } from './routes.js';
 import { buildLocalOpenFootballFallback } from './localOpenFootballFallback.js';
 import { publicFootballSitemap,publicSitemapIndex } from './sitemaps.js';
-import { loadFinderSchedule, usesFinderStats } from './finderSchedule.js';
+import { loadFinderSchedule,loadFinderScheduleCatalog,usesFinderStats } from './finderSchedule.js';
+import { readPublishedOpenLigaResults } from './publishedOpenLigaResults.js';
+import { withOpenLigaResults } from './withOpenLigaResults.js';
 export { publicFootballSitemap } from './sitemaps.js';
 
 const snapshot=publicSnapshotCache(loadPublicSnapshot,60*60_000,30_000,buildLocalOpenFootballFallback());
@@ -37,7 +39,10 @@ export const readPublicFootballDiagnostics=async(
     return {status:'unavailable',checkedAt:now.toISOString(),lastAttemptAt:null,lastSuccessfulRefreshAt:null,latestResultDate:null};
   }
 };
-export const createPublicFootballHandler=(load:()=>Promise<PublicSnapshot|PublicSnapshotRead>=()=>snapshot.readWithStatus(),clock=()=>new Date(),loadSchedule=loadFinderSchedule)=>async(request:IncomingMessage,response:ServerResponse)=>{
+export const createPublicFootballHandler=(load:()=>Promise<PublicSnapshot|PublicSnapshotRead>=()=>snapshot.readWithStatus(),
+  clock=()=>new Date(),loadSchedule=loadFinderSchedule,loadCatalog=loadFinderScheduleCatalog,
+  loadOpenLiga: Parameters<typeof withOpenLigaResults>[2]=readPublishedOpenLigaResults,
+)=>async(request:IncomingMessage,response:ServerResponse)=>{
   response.setHeader('X-Content-Type-Options','nosniff');response.setHeader('Referrer-Policy','strict-origin-when-cross-origin');
   const url=new URL(request.url||'/','https://eliteviptips.com');
   const route=publicFootballRoute(url.pathname);
@@ -64,10 +69,14 @@ export const createPublicFootballHandler=(load:()=>Promise<PublicSnapshot|Public
   if(action==='sitemap'&&url.searchParams.has('segment')&&!/^(stranice|lige|timovi|h2h|utakmice)-[1-9]\d{0,3}$/.test(url.searchParams.get('segment')||''))return error(400,'Neispravna mapa sajta.');
   const now=clock();
   try{parseFinderFilters(action==='overview'||action==='finder'?url.searchParams:new URLSearchParams(),now);}catch(value){return error(400,(value as Error).message);}
+  const finderCatalog=html&&action==='finder'?loadCatalog().catch(()=>[]):Promise.resolve([]);
   try{
     const loaded=await load();
     const freshness=isReadResult(loaded)?loaded:null;
-    const value=freshness?freshness.snapshot:loaded as PublicSnapshot;
+    const original=freshness?freshness.snapshot:loaded as PublicSnapshot;
+    // Keep the ODbL database separate. Extra matches feed only our attributed HTML
+    // application views and never alter the public JSON/sitemap or Turso snapshot.
+    const value=html?await withOpenLigaResults(original,now,loadOpenLiga):original;
     response.setHeader('Cache-Control','public, max-age=0, s-maxage=3600, stale-while-revalidate=86400, stale-if-error=604800');
     if(action==='sitemap'){
       const segment=url.searchParams.get('segment');
@@ -92,10 +101,17 @@ export const createPublicFootballHandler=(load:()=>Promise<PublicSnapshot|Public
       response.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'");
       // Fixture-only data is licensed for presentation here, not the public JSON, sitemap,
       // historical snapshot or statistics. Do not use it to satisfy statistical filters.
-      const mayUseSchedule=action==='finder'&&data.total===0&&!usesFinderStats(data.filters);
+      const mayUseSchedule=action==='finder'&&!usesFinderStats(data.filters)&&(!data.filters.league||data.total===0);
       if(action==='finder')response.setHeader('Cache-Control','public, max-age=0, s-maxage=90, stale-while-revalidate=30');
-      const schedule=mayUseSchedule?await loadSchedule(data.filters,now).catch(()=>undefined):undefined;
-      return sendCached(200,renderPublicFootball(data,url.searchParams,schedule),'text/html; charset=utf-8');
+      const catalog=await finderCatalog;
+      const extraOffsetRaw=Number(url.searchParams.get('scheduleOffset')||0);
+      const extraOffset=Number.isSafeInteger(extraOffsetRaw)&&extraOffsetRaw>=0&&extraOffsetRaw<=20000?extraOffsetRaw:0;
+      const schedule=mayUseSchedule?await loadSchedule(
+        { ...data.filters, offset: data.total ? extraOffset : data.filters.offset },now,{
+          catalog:catalog.length?catalog:undefined,excludeLeagueSlugs:verifiedScheduleLeagues(value.matches,data.filters,now),
+        },
+      ).catch(()=>undefined):undefined;
+      return sendCached(200,renderPublicFootball(data,url.searchParams,schedule,catalog,extraOffset),'text/html; charset=utf-8');
     }
     response.setHeader('X-Robots-Tag','noindex');
     const publicData=JSON.parse(JSON.stringify(data)) as Record<string,any>;
