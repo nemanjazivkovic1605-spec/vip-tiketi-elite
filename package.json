@@ -25,7 +25,7 @@
     "dev": "vite --port=3000 --host=0.0.0.0",
     "build": "node scripts/build-public-football-view.mjs && vite build && node scripts/prerender-site.mjs",
     "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
+    "clean": "node scripts/clean.mjs",
     "lint": "tsc --noEmit",
     "pretest": "node scripts/build-public-football-view.mjs",
     "test": "node --import tsx --test tests/*.test.ts",

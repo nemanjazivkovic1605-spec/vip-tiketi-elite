@@ -444,8 +444,9 @@ export default function Tickets() {
 
       {purchaseError ? <p role="alert" className="mb-5 rounded-xl border border-gold-500/25 p-4 text-sm text-gold-200">{purchaseError} <button type="button" onClick={() => void fetchData()} className="underline">Proveri pristup</button></p> : null}
       {loading ? (
-        <div className="flex items-center justify-center py-20">
-          <div className="w-10 h-10 border-4 border-gold-500 border-t-transparent rounded-full animate-spin"></div>
+        <div role="status" aria-live="polite" aria-atomic="true" className="flex flex-col items-center justify-center gap-4 py-20">
+          <div aria-hidden="true" className="w-10 h-10 border-4 border-gold-500 border-t-transparent rounded-full animate-spin"></div>
+          <p className="text-sm text-neutral-400">{isActiveView ? 'Učitavanje aktivnih tiketa…' : 'Učitavanje javne istorije…'}</p>
         </div>
       ) : loadError && tips.length === 0 ? (
         <DataLoadFailure message={loadError} onRetry={() => void fetchData(true)} />
