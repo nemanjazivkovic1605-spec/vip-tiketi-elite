@@ -6,6 +6,7 @@ import {
   getDoc,
   getDocFromServer,
   getDocs,
+  getDocsFromServer,
   limit as queryLimit,
   onSnapshot,
   orderBy,
@@ -50,6 +51,8 @@ import { updatePublicStatsTicket } from './firestore/publicStatsWrite';
 import { readHistoryPage } from './historyPageService';
 import { preserveProductAdminEdits } from '../utils/productTicketAdminEdits';
 import { activeTicketDateRange, isCurrentActiveTicket } from '../utils/activeTickets';
+import { withTimeout } from '../utils/async';
+import { loadHomepageRecentTickets } from './homepageRecentTickets';
 
 const TICKETS_COLLECTION = 'tickets';
 const PUBLIC_TICKETS_COLLECTION = 'publicTickets';
@@ -316,6 +319,7 @@ type PublicStatsBundle = {
 export type PublicHomepageData = {
   stats: GlobalStats;
   recentTips: Tip[];
+  recentTipsUseSavedResults: boolean;
   latestMonthProfitUnits: number | null;
   yesterdayWonOdds: number | null;
 };
@@ -462,6 +466,12 @@ const mapPublicStatsDocs = (documents: QueryDocumentSnapshot<DocumentData>[]) =>
       id: ticketDoc.id,
     } as Tip)))
     .filter((tip) => isFinishedForStats(tip.status) && hasRealTicketOdds(tip)));
+
+const readHomepageLiveResults = () => getCachedQuery('tickets:public:homepage-recent-live', async () => {
+  const snapshot = await withTimeout(getDocsFromServer(query(getPublicStatsTicketsCollection(),
+    orderBy('date', 'desc'), queryLimit(30))), 'Current public tickets unavailable.', 4200);
+  return mapPublicStatsDocs(snapshot.docs.filter(record => /^\d{4}-\d{2}-\d{2}$/.test(String(record.data().date ?? ''))));
+}, 15000);
 
 const readRecentPublicStatsTips = async (): Promise<Tip[]> => {
   const [recentByDateSnapshot, recentByUpdateSnapshot] = await Promise.allSettled([
@@ -734,20 +744,27 @@ export const mockTipsService = {
 
   getPublicHomepageData: async (): Promise<PublicHomepageData> => {
     return getCachedQuery(PUBLIC_HOMEPAGE_DATA_CACHE_KEY, async () => {
-      const summaryStats = await getStatsFromSummary('all');
-      const tips = summaryStats ? (await readHistoryPage({ limit: 5 })).tips : await readPublicStatsTips();
-      const stats = summaryStats || calculateStats(tips);
+      const [summaryStats, recentLive] = await Promise.all([
+        getStatsFromSummary('all'),
+        readHomepageLiveResults().catch(() => null),
+      ]);
+      const statsTips = summaryStats ? [] : await readPublicStatsTips();
+      const stats = summaryStats || calculateStats(statsTips);
+      const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Belgrade' }).format(new Date());
       const yesterday = new Date();
       yesterday.setDate(yesterday.getDate() - 1);
       const yesterdayDate = formatLocalIsoDate(yesterday);
-      const sortedTips = sortTicketsByDate(tips);
-      const yesterdayWinner = summaryStats
-        ? (await readHistoryPage({ date: yesterdayDate, status: TicketStatus.WON, limit: 1 })).tips[0]
-        : sortedTips.find((tip) => tip.date === yesterdayDate && tip.status === TicketStatus.WON);
+      const [recent, yesterdayWinner] = await Promise.all([
+        loadHomepageRecentTickets(recentLive, async () => summaryStats ? (await readHistoryPage({ limit: 5 })).tips : statsTips, today),
+        summaryStats
+          ? readHistoryPage({ date: yesterdayDate, status: TicketStatus.WON, limit: 1 }).then(page => page.tips[0], () => undefined)
+          : Promise.resolve(sortTicketsByDate(statsTips).find((tip) => tip.date === yesterdayDate && tip.status === TicketStatus.WON)),
+      ]);
 
       return {
         stats,
-        recentTips: sortedTips.slice(0, 5),
+        recentTips: recent.tips,
+        recentTipsUseSavedResults: recent.usesSavedResults,
         latestMonthProfitUnits: stats.monthlyBreakdown[0]?.profitUnits ?? null,
         yesterdayWonOdds: yesterdayWinner?.totalOdds ?? null,
       };
