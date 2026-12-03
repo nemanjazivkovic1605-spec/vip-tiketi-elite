@@ -53,4 +53,5 @@ test('OpenFootball still needs its public source allowlist while OpenLigaDB rema
   assert.equal(collectorSourcePolicy('openfootball', '').allowed, false);
   assert.equal(collectorSourcePolicy('openfootball', 'openligadb').allowed, false);
   assert.equal(collectorSourcePolicy('openligadb', 'openligadb').allowed, false);
+  assert.equal(collectorSourceIncluded('openfootball', false), true);
 });
