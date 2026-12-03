@@ -24,7 +24,7 @@ const complete = (score: { home: number | null; away: number | null }) => Number
 const identity = (match: PublicMatch) => [match.league.slug, match.season.slice(0, 4), nameKey(match.homeTeam), nameKey(match.awayTeam), match.date].join(':');
 const observationIdentity = (row: MatchObservation, date: string) => {
   const league = englishLeague(row.league.name);
-  return collectorFixtureIdentity(league?.id || nameKey(row.league.name), row.season, row.home.name, row.away.name, date);
+  return collectorFixtureIdentity(row, league?.id || nameKey(row.league.name), date);
 };
 const facts = (match: PublicMatch) => JSON.stringify({ ...match, checkedAt: null });
 const isScorePair = (value: unknown) => !!value && typeof value === 'object' && !Array.isArray(value)
