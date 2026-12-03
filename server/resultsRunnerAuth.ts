@@ -7,6 +7,8 @@ const REPOSITORY = 'nemanjazivkovic1605-spec/vip-tiketi-elite';
 const AUDIENCE = 'https://eliteviptips.com/api/daily-results';
 const COLLECTOR_AUDIENCE = 'https://eliteviptips.com/api/football-analytics';
 const COLLECTOR_WORKFLOW = `${REPOSITORY}/.github/workflows/football-data-collector.yml@refs/heads/main`;
+const DRAFT_AUDIENCE = 'https://eliteviptips.com/api/daily-picks?mode=analysis-drafts';
+const DRAFT_WORKFLOW = `${REPOSITORY}/.github/workflows/daily-analysis-drafts.yml@refs/heads/main`;
 type SigningKey = JsonWebKey & { kid?: string };
 let cachedKeys: { expiresAt: number; keys: SigningKey[] } | undefined;
 
@@ -37,6 +39,10 @@ export function verifyFootballCollectorToken(token: string, keys: SigningKey[], 
   return verifyRunnerToken(token, keys, COLLECTOR_AUDIENCE, COLLECTOR_WORKFLOW, ['schedule', 'workflow_dispatch'], now);
 }
 
+export function verifyDailyDraftRunnerToken(token: string, keys: SigningKey[], now = Math.floor(Date.now() / 1000)) {
+  return verifyRunnerToken(token, keys, DRAFT_AUDIENCE, DRAFT_WORKFLOW, ['schedule', 'workflow_dispatch'], now);
+}
+
 async function isRunnerRequest(request: IncomingMessage, verifyToken: (token: string, keys: SigningKey[]) => boolean) {
   const token = readBearerToken(request.headers.authorization);
   if (!token || !token.includes('.')) return false;
@@ -60,3 +66,6 @@ export const isResultsRunnerRequest = (request: IncomingMessage) =>
 
 export const isFootballCollectorRequest = (request: IncomingMessage) =>
   isRunnerRequest(request, (token, keys) => verifyFootballCollectorToken(token, keys));
+
+export const isDailyDraftRunnerRequest = (request: IncomingMessage) =>
+  isRunnerRequest(request, (token, keys) => verifyDailyDraftRunnerToken(token, keys));

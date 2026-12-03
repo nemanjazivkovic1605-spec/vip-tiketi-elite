@@ -10,6 +10,7 @@ import { runProductPublication } from '../server/productAutomation.js';
 import { dailyPublicationStatusHandler } from '../server/dailyPublicationStatus.js';
 import { attemptPublicationDiagnostics, publicationAttempt, publicationAttemptOutcome, publicationIsDryRun, recordPublicationAttempt, type PublicationAttempt } from '../server/dailyPublicationAttempt.js';
 import { isGroundedDailyAnalysis } from '../server/dailyPickSelection.js';
+import { dailyDraftRunner } from '../server/ai/dailyDraftRunner.js';
 
 export const maxDuration = 300;
 
@@ -18,6 +19,10 @@ export default async function handler(request: IncomingMessage, response: Server
   if (!['GET', 'POST'].includes(request.method || '')) return sendJson(response, 405, { error: 'Method not allowed.' });
   const url = new URL(request.url || '/', 'https://eliteviptips.com');
   const modes = url.searchParams.getAll('mode');
+  if (modes.includes('analysis-drafts')) {
+    if (modes.length !== 1) return sendJson(response, 400, { error: 'Izaberite samo jedan režim.' });
+    return dailyDraftRunner(request, response, url);
+  }
   // Status has a separate gate; it cannot reach cron, providers, or writes.
   if (modes.includes('publication-status')) {
     if (modes.length !== 1) return sendJson(response, 400, { error: 'Izaberite samo jedan režim.' });

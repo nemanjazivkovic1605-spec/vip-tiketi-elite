@@ -884,7 +884,7 @@ export default function AdminDashboard() {
         awayFormPercent: dailyAnalysisForm.awayFormPercent === null ? null : Number(dailyAnalysisForm.awayFormPercent),
         manualOverride: true,
         ...(proposalKickoff ? { kickoffAt: proposalKickoff } : {}),
-      });
+      }, Boolean(dailyProposalId));
       if (dailyProposalId) {
         await dailyProposalsService.markPublished(dailyProposalId);
         setDailyPullMessage('Predlog je sacuvan i objavljen. FREE/VIP pristup ostaje prema izabranom tipu.');
