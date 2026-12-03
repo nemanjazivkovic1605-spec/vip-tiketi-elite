@@ -79,7 +79,7 @@ test('proposal writes are create-only, bounded, deduplicated, and never touch pu
     runTransaction: async (run: any) => run({
       get: async (ref: any) => ref.collection === 'dailyAnalyses'
         ? { docs: published.map((data) => ({ data: () => data })) }
-        : { size: docs.size },
+        : { size: docs.size, docs: [...docs.values()].map(data => ({ data: () => data })) },
       getAll: async (...refs: any[]) => refs.map((ref) => ({ exists: docs.has(ref.path) })),
       create: (ref: any, data: any) => { assert.equal(docs.has(ref.path), false); docs.set(ref.path, data); },
     }),

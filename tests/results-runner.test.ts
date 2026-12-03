@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
-import { isResultsRunnerRequest, verifyFootballCollectorToken, verifyResultsRunnerToken } from '../server/resultsRunnerAuth.ts';
+import { isResultsRunnerRequest, verifyDailyDraftRunnerToken, verifyFootballCollectorToken, verifyResultsRunnerToken } from '../server/resultsRunnerAuth.ts';
 
 test('result scheduler accepts only a signed, unexpired token for the exact production workflow', () => {
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -59,4 +59,27 @@ test('malformed and oversized OIDC tokens are rejected before fetching signing k
     }
     assert.equal(calls, 0);
   } finally { globalThis.fetch = previousFetch; }
+});
+
+test('draft runner identity is scoped to its exact main workflow and cannot request result or collector writes', () => {
+  const repo = 'nemanjazivkovic1605-spec/vip-tiketi-elite';
+  const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  const key = { ...publicKey.export({ format: 'jwk' }), kid: 'draft-unit-key' };
+  const now = 1800000000;
+  const payload = { iss: 'https://token.actions.githubusercontent.com', aud: 'https://eliteviptips.com/api/daily-picks?mode=analysis-drafts',
+    repository: repo, ref: 'refs/heads/main', sub: `repo:${repo}:ref:refs/heads/main`,
+    workflow_ref: `${repo}/.github/workflows/daily-analysis-drafts.yml@refs/heads/main`, event_name: 'schedule', iat: now - 1, exp: now + 300 };
+  const issue = (patch: Partial<typeof payload> = {}) => {
+    const pair = [Buffer.from(JSON.stringify({ alg: 'RS256', kid: key.kid })).toString('base64url'),
+      Buffer.from(JSON.stringify({ ...payload, ...patch })).toString('base64url')].join('.');
+    return `${pair}.${sign('RSA-SHA256', Buffer.from(pair), privateKey).toString('base64url')}`;
+  };
+  assert.ok(verifyDailyDraftRunnerToken(issue(), [key], now));
+  assert.ok(verifyDailyDraftRunnerToken(issue({ event_name: 'workflow_dispatch' }), [key], now));
+  for (const patch of [{ aud: 'https://eliteviptips.com/api/daily-picks' }, { repository: 'other/repo' },
+    { workflow_ref: payload.workflow_ref.replace('daily-analysis-drafts', 'daily-results') }, { event_name: 'push' }, { exp: now }]) {
+    assert.equal(verifyDailyDraftRunnerToken(issue(patch), [key], now), false);
+  }
+  assert.equal(verifyResultsRunnerToken(issue(), [key], now), false);
+  assert.equal(verifyFootballCollectorToken(issue(), [key], now), false);
 });

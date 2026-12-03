@@ -157,6 +157,11 @@ kompletna i ne ukljucuje izmisljene rezultate za nedostajuce lige.
   menjaju snapshot. `already-verified` znači da postoji već potvrđen rezultat,
   ne da je izvršen novi upis. Samo `written-complete` i `written-partial`
   predstavljaju upis proveren ponovnim čitanjem.
+- Tabela **Pokrivenost po ligi (OpenFootball)** odvaja nedostupan skup,
+  grešku pri preuzimanju, zastareo skup i svež skup bez predstojećih utakmica.
+  Broj budućih redova iz zastarelog skupa nije potvrda rasporeda. Za proveru
+  izvora bez upisa pokrenite **Run workflow** bez `confirm_write` i pogledajte
+  **Summary**. Poslednji dobar Turso snapshot se zadržava ako svežina izostane.
 - Za svež raspored potreban je ažuran, dozvoljen izvor i nepromenjene provere
   skorih završenih rezultata i proverljivih predstojećih mečeva. Uključivanje
   prekidača ne rešava zastareo ili nedostupan izvor. Kolektor i dalje koristi

@@ -51,6 +51,14 @@ Validation: `npm test`, `npm run lint`, `npm run build`. Tests cover real-price 
 
 ## Resend email setup
 
+## Private daily analysis drafts
+
+`Prepare private football analysis drafts` starts once a day at 08:17 Europe/Belgrade on the default branch. It uses short-lived, workflow-scoped GitHub OIDC rather than copying a server credential to Actions. The server reuses the existing candidate loader and saves at most one FREE and two VIP **private proposals per run**, only when there is fresh odds evidence and provider/model-backed reasoning. Candidates without grounded analysis are not drafted. The job does not post to public indexes and cannot run ticket publication or result updates. The administrator reviews the text under **Dnevni raspored → Predlozi za pregled**.
+
+For the optional hosted writer, configure a dedicated **server-only** Vercel `GEMMA_DRAFT_API_KEY` for a project and use case eligible under [Google's API terms](https://ai.google.dev/gemini-api/terms). The writer calls only [Gemma 4](https://ai.google.dev/gemini-api/docs/pricing#gemma-4) and sends only the requested editorial format and coarse evidence category, never fixture details or user information. The model chooses a permitted layout; server-owned phrases provide the facts. No key, declined response, quota or network failure leaves the existing factual text intact. The existing manual Gemini action is independent. Never use an API key in the workflow, logs, or chat.
+
+Manual Actions dispatch defaults to a check without storage or AI usage. The football collector is a separate workflow: stale/unavailable public inputs remain blocked and do not overwrite the last verified schedule.
+
 ## Free fixture sources and independent odds
 
 `server/freeFootballFeeds.ts` reads schedules/results from the configured football-data.org account, the official public TheSportsDB key `123`, and OpenLigaDB (Bundesliga divisions). Missing or failed providers are skipped. API-Football/API-Basketball can be disabled with `API_FOOTBALL_ENABLED=false` / `API_BASKETBALL_ENABLED=false`; disabled accounts are not called. No third-party/private keys are bundled.

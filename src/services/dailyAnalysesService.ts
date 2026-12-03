@@ -6,6 +6,7 @@ import {
   getDocs,
   onSnapshot,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -458,7 +459,7 @@ export const dailyAnalysesService = {
     return analyses;
   },
 
-  saveManualAnalysis: async (analysis: DailyAnalysisItem): Promise<void> => {
+  saveManualAnalysis: async (analysis: DailyAnalysisItem, createOnly = false): Promise<void> => {
     const id = analysis.id || `manual-daily-${Date.now()}`;
     const homeScore = normalizeNumber(analysis.homeScore);
     const awayScore = normalizeNumber(analysis.awayScore);
@@ -471,7 +472,8 @@ export const dailyAnalysesService = {
       ? getDailyPublicationMeta(analysis)
       : createDailyPublicationMeta();
 
-    await setDoc(doc(db, COLLECTION, id), removeUndefined({
+    const analysisRef = doc(db, COLLECTION, id);
+    const data = removeUndefined({
       ...completedAnalysis,
       league: formatLeagueName(completedAnalysis.league),
       matchTime: analysis.matchTime || analysis.kickoffTime || analysis.time,
@@ -495,7 +497,17 @@ export const dailyAnalysesService = {
       hidden: analysis.hidden === true,
       updatedAt: serverTimestamp(),
       createdAt: analysis.createdAt || serverTimestamp(),
-    }), { merge: true });
+    });
+    if (createOnly) {
+      await runTransaction(db, async transaction => {
+        if ((await transaction.get(analysisRef)).exists()) {
+          throw new Error('Ovaj meč već ima objavljenu analizu. Otvorite postojeću analizu umesto nacrta.');
+        }
+        transaction.set(analysisRef, data);
+      });
+    } else {
+      await setDoc(analysisRef, data, { merge: true });
+    }
     await syncLifecycleFromDoc(id);
   },
 

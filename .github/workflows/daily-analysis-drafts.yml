@@ -1,0 +1,52 @@
+name: Prepare private football analysis drafts
+
+on:
+  schedule:
+    - cron: '17 8 * * *'
+      timezone: Europe/Belgrade
+  workflow_dispatch:
+    inputs:
+      confirm_private_write:
+        description: 'Sačuvaj privatne nacrte; bez potvrde samo proveri dostupnost'
+        type: boolean
+        default: false
+
+permissions:
+  id-token: write
+
+concurrency:
+  group: daily-analysis-drafts-production
+  cancel-in-progress: false
+
+jobs:
+  draft:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      WRITE_DRAFTS: ${{ github.event_name == 'schedule' || inputs.confirm_private_write }}
+    steps:
+      - name: Fetch fixtures and prepare admin-only drafts
+        shell: bash
+        run: |
+          set -euo pipefail
+          endpoint='https://eliteviptips.com/api/daily-picks?mode=analysis-drafts'
+          OIDC_URL="$ACTIONS_ID_TOKEN_REQUEST_URL"
+          audience=$(jq -nr --arg audience "$endpoint" '$audience|@uri')
+          token=$(curl --fail --silent --show-error --max-time 15 \
+            -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$OIDC_URL&audience=$audience" | jq -er '.value')
+          printf '::add-mask::%s\n' "$token"
+          if [ "$WRITE_DRAFTS" != 'true' ]; then endpoint="$endpoint&dryRun=true"; fi
+          result=$(mktemp)
+          trap 'rm -f "$result"' EXIT
+          code=$(curl --silent --show-error --max-time 115 --output "$result" --write-out '%{http_code}' \
+            --request POST -H "Authorization: Bearer $token" "$endpoint")
+          if [ "$code" != 200 ]; then
+            echo "Priprema privatnih nacrta nije uspela (HTTP $code)." >&2
+            exit 1
+          fi
+          {
+            echo '### Privatni FREE/VIP nacrti'
+            jq -er '"- Provera bez upisa: \(.dryRun)\n- Predstojeći mečevi: \(.upcoming)\n- Mečevi sa svežim kvotama: \(.withOdds)\n- Nacrti sa proverljivim podacima: \(.eligible)\n- Sačuvani privatni nacrti: \(.saved)\n- AI obrađeni nacrti: \(.aiPrepared)\n- Ishod: \(.outcome)"' "$result"
+          } >> "$GITHUB_STEP_SUMMARY"

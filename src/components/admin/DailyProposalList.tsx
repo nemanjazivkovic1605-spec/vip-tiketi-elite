@@ -39,6 +39,11 @@ export default function DailyProposalList({ onChoose }: { onChoose: (proposal: D
               <button type="button" onClick={() => onChoose(proposal)} className="inline-flex items-center gap-2 rounded-md border border-gold-500/30 bg-gold-500/10 px-3 py-2 text-xs font-bold text-gold-400 hover:bg-gold-500/20"><Pencil size={14} />Uredi predlog</button>
             </div>
             <p className="mt-2 text-xs leading-5 text-neutral-500">{proposal.reviewNote}</p>
+            {proposal.id.startsWith('draft-') && proposal.analysis.reasoning && (
+              <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-6 text-neutral-200">
+                <span className="font-bold">{proposal.analysis.access} nacrt: </span>{proposal.analysis.reasoning}
+              </p>
+            )}
             {proposal.bookmaker && <p className="mt-1 text-[11px] text-neutral-500">Izvor kvote: {proposal.bookmaker}{proposal.oddsUpdatedAt ? ` · ${new Date(proposal.oddsUpdatedAt).toLocaleString('sr-Latn-RS')}` : ''}</p>}
           </article>
         ))}

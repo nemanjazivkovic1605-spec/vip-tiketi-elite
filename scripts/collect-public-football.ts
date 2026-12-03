@@ -3,6 +3,7 @@ import { publicCollectorRunMode, publicCollectorRunSummary, type CollectorRunOut
 import { loadOpenPublicDatasets } from '../server/publicFootball/sync.js';
 import { COLLECTOR_BACKFILL_DAYS, COLLECTOR_LOOKAHEAD_DAYS, filterStaleCollectorDatasets, validateCollectorFreshness } from '../server/publicFootball/collector.js';
 import { addDays, localDate } from '../server/sportsApi.js';
+import { collectorLeagueSummary, summarizeCollectorLeagues } from './public-football-collector-diagnostics.js';
 
 const baseUrl = process.env.ELITE_COLLECTOR_URL || 'https://eliteviptips.com/api/football-analytics';
 const audience = 'https://eliteviptips.com/api/football-analytics';
@@ -16,11 +17,15 @@ const mode = publicCollectorRunMode(
 
 const writeEnabled = mode === 'scheduled-write' || mode === 'confirmed-write';
 let outcomeReported = false;
+let leagueDiagnostics: ReturnType<typeof summarizeCollectorLeagues> = [];
 function report(outcome: CollectorRunOutcome, details: Record<string, unknown> = {}, candidateMatches?: number) {
   outcomeReported = true;
-  console.log(JSON.stringify({ mode: writeEnabled ? 'write' : 'dry-run', modeReason: mode, outcome, ...details }));
+  console.log(JSON.stringify({ mode: writeEnabled ? 'write' : 'dry-run', modeReason: mode, outcome, ...details, leagueDiagnostics }));
   if (process.env.GITHUB_STEP_SUMMARY) {
-    try { appendFileSync(process.env.GITHUB_STEP_SUMMARY, publicCollectorRunSummary({ mode, outcome, candidateMatches })); }
+    try {
+      appendFileSync(process.env.GITHUB_STEP_SUMMARY, publicCollectorRunSummary({ mode, outcome, candidateMatches })
+        + collectorLeagueSummary(leagueDiagnostics));
+    }
     catch { console.warn('GitHub Actions rezime kolektora nije mogao biti sačuvan.'); }
   }
 }
@@ -75,6 +80,7 @@ async function run() {
     }),
   }));
   const filtered = filterStaleCollectorDatasets(windowed, now);
+  leagueDiagnostics = summarizeCollectorLeagues(datasets, filtered, today, COLLECTOR_LOOKAHEAD_DAYS);
   let freshness: ReturnType<typeof validateCollectorFreshness> | null = null;
   let freshnessError: string | null = null;
   try { freshness = validateCollectorFreshness(filtered, now); }
