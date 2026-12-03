@@ -33,19 +33,21 @@ export function formatCollectorJobSummary(input: CollectorSummaryInput) {
     : input.freshness
       ? `Eligible — latest FT ${safe(input.freshness.freshestFinishedDate)}, ${input.freshness.freshnessDays} day(s) old; ${input.freshness.recentFinishedMatches} fresh finished result(s), ${input.freshness.lookaheadFixtures} upcoming fixture(s).`
       : 'Not checked.';
-  const writeState = input.mode === 'write'
-    ? input.result
-      ? 'Write completed; verify receipt and record counts below.'
-      : input.freshnessError
-        ? 'Write blocked by the freshness gate; no write attempted.'
-        : 'Write requested.'
-    : input.mode === 'already-current'
-      ? 'No write needed; today’s snapshot was already verified.'
-      : input.writeRequested && !input.writeEnabled
-        ? `**Blocked:** ${safe(input.writeGateReason || 'A write configuration gate is not satisfied.')}`
+  const writeState = input.mode === 'already-current'
+    ? 'No write needed; today’s snapshot was already verified.'
+    : input.mode === 'write'
+      ? input.result
+        ? 'Write completed; verify receipt and record counts below.'
         : input.freshnessError
-          ? 'No write attempted; the freshness gate rejected this data.'
-          : 'Dry-run only; no write attempted.';
+          ? 'Write blocked by the freshness gate; no write attempted.'
+          : 'Write requested.'
+      : !input.writeRequested
+        ? `**Dry-run:** ${safe(input.writeGateReason || 'Writes are not enabled for this run.')}; no write attempted.`
+        : !input.writeEnabled
+          ? `**Blocked:** ${safe(input.writeGateReason || 'A write configuration gate is not satisfied.')}`
+          : input.freshnessError
+            ? 'No write attempted; the freshness gate rejected this data.'
+            : 'Dry-run only; data is eligible, but no write was attempted.';
   const datasetRows = input.datasets.length
     ? input.datasets.map(dataset => `| ${safe(dataset.name)} | ${safe(dataset.state)} | ${dataset.records} | ${safe(dataset.reason || '')} |`).join('\n')
     : '| — | no datasets | 0 | — |';
