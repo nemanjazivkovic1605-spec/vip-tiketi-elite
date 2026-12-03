@@ -1,6 +1,7 @@
 import type { FinderFilters } from '../../src/types/publicFootball.js';
 import { cachedSportsJson } from '../freeFootballFeeds.js';
 import { localDate } from '../sportsApi.js';
+import { historicalLeagueSpecs } from './historicalLeagueSpecs.js';
 
 export type FinderScheduleLeague = { key: string; slug: string; name: string; country?: string };
 
@@ -13,6 +14,7 @@ export const finderScheduleLeagues = [
 ] as const satisfies readonly FinderScheduleLeague[];
 const catalogAliases = new Map<string, FinderScheduleLeague>([
   ...finderScheduleLeagues.map(league => [league.key, league] as const),
+  ...Object.values(historicalLeagueSpecs).map(league => [league.key, league] as const),
   ['soccer_germany_bundesliga', { key: 'soccer_germany_bundesliga', slug: 'germany-bundesliga', name: 'Bundesliga', country: 'Germany' }],
   ['soccer_germany_bundesliga2', { key: 'soccer_germany_bundesliga2', slug: 'germany-2-bundesliga', name: '2. Bundesliga', country: 'Germany' }],
 ]);

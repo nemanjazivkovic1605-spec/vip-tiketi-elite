@@ -59,7 +59,7 @@
     { "source": "/__/auth/:path*", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, follow" }] }
   ],
   "functions": {
-    "api/football-analytics.ts": { "maxDuration": 240, "includeFiles": "data/openligadb/*.json" },
+    "api/football-analytics.ts": { "maxDuration": 240, "includeFiles": "data/{openligadb,match-history}/*.{json,gz}" },
     "api/daily-picks.ts": { "maxDuration": 300 },
     "api/daily-results.ts": { "maxDuration": 300 },
     "api/fetch-daily-sports.ts": { "maxDuration": 120 },
