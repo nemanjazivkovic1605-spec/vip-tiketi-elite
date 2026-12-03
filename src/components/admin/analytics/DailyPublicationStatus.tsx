@@ -1,21 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { auth } from '../../../lib/firebase';
 
-type Status = {
-  date: string;
-  checkedAt: string;
-  projectionCount: number;
-  latestObservedPublishedAt: string | null;
-  latestObservedAutomatedPublishedAt: string | null;
-  truncated: boolean;
-};
-
-const formatTime = (value: string | null) => value
-  ? new Intl.DateTimeFormat('sr-Latn-RS', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Belgrade' }).format(new Date(value))
-  : 'Nema potvrđenog vremena u pregledanim podacima';
+import DailyPublicationReport, { type DailyPublicationReportData } from './DailyPublicationReport';
 
 export default function DailyPublicationStatus() {
-  const [status, setStatus] = useState<Status | null>(null);
+  const [status, setStatus] = useState<DailyPublicationReportData | null>(null);
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   const active = useRef<AbortController | null>(null);
@@ -40,7 +29,7 @@ export default function DailyPublicationStatus() {
         headers: { Authorization: `Bearer ${token}` }, cache: 'no-store', signal: controller.signal,
       });
       if (!response.ok) throw new Error('Status unavailable');
-      const result: Status = await response.json();
+      const result: DailyPublicationReportData = await response.json();
       if (!controller.signal.aborted) setStatus(result);
     } catch {
       if (active.current === controller)
@@ -63,14 +52,7 @@ export default function DailyPublicationStatus() {
       </button>
       <div aria-live="polite">
         {message && <p>{message}</p>}
-        {status && (
-          <>
-            <p>Datum mečeva: {status.date} · FREE zapisa: {status.projectionCount}{status.truncated ? ' (parcijalni uzorak)' : ''}</p>
-            <p>Poslednja zabeležena objava: {formatTime(status.latestObservedPublishedAt)}</p>
-            <p>Poslednja zabeležena automatska objava: {formatTime(status.latestObservedAutomatedPublishedAt)}</p>
-            <p>Provereno: {formatTime(status.checkedAt)}</p>
-          </>
-        )}
+        {status && <DailyPublicationReport status={status} />}
       </div>
     </section>
   );

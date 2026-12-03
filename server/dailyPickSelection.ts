@@ -153,6 +153,12 @@ export function buildCandidates(fixture: Fixture, odds: Odds[], model: Predictio
 export const buildCandidate = (fixture: Fixture, odds: Odds[], model: Prediction, now = new Date()): Candidate | null =>
   buildCandidates(fixture, odds, model, now)[0] || null;
 
+export const isGroundedDailyAnalysis = (item: Pick<DailyAnalysisItem, 'analysisSource' | 'reasoning'>) =>
+  (item.analysisSource === 'api-predictions' || item.analysisSource === 'model-statistics')
+    && typeof item.reasoning === 'string' && item.reasoning.trim().length > 0;
+
+const eligibleForVip = (item: Candidate) => item.odds >= 1.2 && isGroundedDailyAnalysis(item);
+
 // All league IDs are eligible. Diversity prefers a different league before a repeat.
 export function selectDailyPicks(candidates: Candidate[], slots: Array<'FREE' | 'VIP'>): DailyAnalysisItem[] {
   const remaining = [...candidates].sort((a, b) => b.selectionScore - a.selectionScore || (b.confidence ?? 0) - (a.confidence ?? 0) || a.id.localeCompare(b.id));
@@ -160,8 +166,24 @@ export function selectDailyPicks(candidates: Candidate[], slots: Array<'FREE' | 
   const usedFixtures = new Set<number>();
   const usedMarkets = new Set<string>();
   const picks: DailyAnalysisItem[] = [];
-  for (const access of slots) {
-    const eligible = remaining.filter((item) => !usedFixtures.has(item.fixtureId!) && (access === 'FREE' ? item.odds <= 1.85 : item.odds >= 1.2));
+  const firstFreeSlot = slots.indexOf('FREE');
+  for (const [index, access] of slots.entries()) {
+    let eligible = remaining.filter((item) => !usedFixtures.has(item.fixtureId!) && (access === 'FREE' ? item.odds <= 1.85 : eligibleForVip(item)));
+    if (access === 'FREE') {
+      if (index === firstFreeSlot) {
+        // The first FREE tip should have an explanation whenever a grounded candidate fits.
+        const grounded = eligible.filter(isGroundedDailyAnalysis);
+        if (grounded.length) eligible = grounded;
+      }
+      const remainingVipSlots = slots.slice(index + 1).filter(slot => slot === 'VIP').length;
+      const vipFixtures = new Set(remaining.filter(item => !usedFixtures.has(item.fixtureId!) && eligibleForVip(item)).map(item => item.fixtureId));
+      // When taking a FREE alternative leaves more eligible VIP fixtures, keep the grounded fixtures for VIP.
+      // If there is no alternative, retain FREE-first behavior instead of leaving a FREE slot empty.
+      if (remainingVipSlots > 0 && vipFixtures.size <= remainingVipSlots) {
+        const alternatives = eligible.filter(item => !vipFixtures.has(item.fixtureId));
+        if (alternatives.length) eligible = alternatives;
+      }
+    }
     const chosen = eligible.find((item) => !usedMarkets.has(item.marketCategory || '') && !usedLeagues.has(item.leagueId!))
       || eligible.find((item) => !usedMarkets.has(item.marketCategory || '')) || eligible.find((item) => !usedLeagues.has(item.leagueId!)) || eligible[0];
     if (!chosen) continue;

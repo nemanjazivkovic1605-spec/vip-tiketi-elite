@@ -3,6 +3,7 @@ import type { Firestore } from 'firebase-admin/firestore';
 import { addDays, localDate, validDate } from './sportsApi.js';
 import { isAdminRequest } from './adminAuth.js';
 import { initAdminDb, sendJson } from './worldCupAutomation.js';
+import { readPublicationAttempt } from './dailyPublicationAttempt.js';
 
 const MAX_PROJECTIONS = 50;
 
@@ -16,6 +17,9 @@ const readFreeProjection: ReadProjections = async (date, limit) => {
     .limit(limit).get();
   return snapshot.docs.map(doc => doc.data());
 };
+
+const readLastAttempt = async (date: string): Promise<unknown> =>
+  (await initAdminDb().collection('dailyAutomation').doc(date).get()).data()?.lastAttempt;
 
 const explicitTime = (value: unknown, now: Date): string | null => {
   // Missing or legacy publication timestamps are not inferred from match date, createdAt, or last update.
@@ -46,6 +50,7 @@ export function createDailyPublicationStatusHandler(
   authorize = isAdminRequest,
   read: ReadProjections = readFreeProjection,
   clock = () => new Date(),
+  readAttempt: (date: string) => Promise<unknown> = readLastAttempt,
 ) {
   return async (request: IncomingMessage, response: ServerResponse) => {
     response.setHeader('Cache-Control', 'private, no-store');
@@ -63,7 +68,8 @@ export function createDailyPublicationStatusHandler(
       return sendJson(response, 400, { error: 'Izaberite jedan datum, od prethodnih sedam dana do prekosutra.' });
     }
     try {
-      return sendJson(response, 200, summarizeFreePublication(date, await read(date, MAX_PROJECTIONS + 1), now));
+      const [rows, attempt] = await Promise.all([read(date, MAX_PROJECTIONS + 1), readAttempt(date)]);
+      return sendJson(response, 200, { ...summarizeFreePublication(date, rows, now), lastAttempt: readPublicationAttempt(attempt, now) });
     } catch {
       return sendJson(response, 503, { error: 'Status FREE objave nije dostupan.' });
     }
