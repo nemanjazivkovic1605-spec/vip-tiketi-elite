@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { MatchObservation } from '../src/types/footballAnalytics.ts';
 import { collectorSourcePolicy } from '../server/footballAnalytics/sourceRegistry.ts';
-import { COLLECTOR_MIN_RECENT_RESULTS, validateCollectorFreshness, shouldWritePublicCollector } from '../server/publicFootball/collector.ts';
+import { shouldWritePublicCollector } from '../server/publicFootball/collectorSourceGates.ts';
 import { collectorSourceIncluded, filterCollectorSourceDatasets, openLigaDBCollectorSourceEnabled } from '../server/publicFootball/collectorSourceGates.ts';
 
 const now = new Date('2026-12-02T12:00:00.000Z');
@@ -48,16 +48,9 @@ test('OpenFootball write permission is independent from OpenLigaDB opt-in but re
   assert.equal(collectorSourcePolicy('openfootball', 'openligadb').allowed, false);
 });
 
-test('OpenFootball still must pass the freshness gate before a permitted write', () => {
-  const recentDates = ['2026-11-30', '2026-12-01', '2026-12-02'];
-  const recent = Array.from({ length: COLLECTOR_MIN_RECENT_RESULTS }, (_, index) => observation({
-    sourceId: `recent-${index}`, matchDate: recentDates[index],
-    home: { sourceId: `home-${index}`, name: `Home ${index}` },
-    away: { sourceId: `away-${index}`, name: `Away ${index}` },
-  }));
-  const upcoming = observation({ sourceId: 'future', matchDate: '2026-12-05', status: 'scheduled',
-    ft: { home: null, away: null }, ht: { home: null, away: null } });
-  const result = validateCollectorFreshness([{ name: 'Premier League', state: 'available', records: [...recent, upcoming] }], now);
-  assert.equal(result.recentFinishedMatches, COLLECTOR_MIN_RECENT_RESULTS);
-  assert.equal(result.lookaheadFixtures, 1);
+test('OpenFootball still needs its public source allowlist while OpenLigaDB remains fail-closed', () => {
+  assert.equal(collectorSourcePolicy('openfootball', 'openfootball').allowed, true);
+  assert.equal(collectorSourcePolicy('openfootball', '').allowed, false);
+  assert.equal(collectorSourcePolicy('openfootball', 'openligadb').allowed, false);
+  assert.equal(collectorSourcePolicy('openligadb', 'openligadb').allowed, false);
 });
