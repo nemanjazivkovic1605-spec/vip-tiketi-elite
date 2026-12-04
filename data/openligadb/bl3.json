@@ -1,4 +1,4 @@
-{"source":"OpenLigaDB","license":"ODbL-1.0","league":"bl3","season":2026,"checkedAt":"2026-12-03T21:28:35.696Z","versions":{"16":"2026-11-13T13:49:40.937"},"fixtures":[
+{"source":"OpenLigaDB","license":"ODbL-1.0","league":"bl3","season":2026,"checkedAt":"2026-12-04T14:06:28.756Z","versions":{"15":"2026-11-29T21:27:16.113","16":"2026-11-13T13:49:40.937"},"fixtures":[
   {"id":84745,"group":1,"kickoffAt":"2026-08-07T17:00:00.000Z","home":"SV Waldhof Mannheim","away":"Fortuna Düsseldorf","finished":true,"ft":[2,1],"ht":[1,0]},
   {"id":84746,"group":1,"kickoffAt":"2026-08-08T12:00:00.000Z","home":"FC Ingolstadt 04","away":"Würzburger Kickers","finished":true,"ft":[2,2],"ht":[2,2]},
   {"id":84747,"group":1,"kickoffAt":"2026-08-08T12:00:00.000Z","home":"MSV Duisburg","away":"SV Meppen","finished":true,"ft":[3,0],"ht":[1,0]},

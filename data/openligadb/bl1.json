@@ -1,4 +1,4 @@
-{"source":"OpenLigaDB","license":"ODbL-1.0","league":"bl1","season":2026,"checkedAt":"2026-12-03T21:28:27.514Z","versions":{"12":"2026-11-20T12:07:02.16"},"fixtures":[
+{"source":"OpenLigaDB","license":"ODbL-1.0","league":"bl1","season":2026,"checkedAt":"2026-12-04T14:06:28.756Z","versions":{"11":"2026-11-29T21:24:56.217","12":"2026-11-20T12:07:02.16"},"fixtures":[
   {"id":83156,"group":1,"kickoffAt":"2026-08-28T18:30:00.000Z","home":"FC Bayern München","away":"VfB Stuttgart","finished":true,"ft":[5,1],"ht":[1,0]},
   {"id":83158,"group":1,"kickoffAt":"2026-08-29T13:30:00.000Z","home":"RB Leipzig","away":"Borussia Mönchengladbach","finished":true,"ft":[3,0],"ht":[1,0]},
   {"id":83161,"group":1,"kickoffAt":"2026-08-29T13:30:00.000Z","home":"1. FSV Mainz 05","away":"SC Paderborn 07","finished":true,"ft":[0,0],"ht":[0,0]},
