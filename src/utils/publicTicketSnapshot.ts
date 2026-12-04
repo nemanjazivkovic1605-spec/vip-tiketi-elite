@@ -66,7 +66,10 @@ function projectMatch(value: unknown): Match | null {
 // nested field; no import metadata, notes, private analysis or hidden matches.
 export function projectSettledPublicTicket(value: unknown, today: string): Tip | null {
   const source = asObject(value);
-  if (!source || source.publicationStatus !== TipPublicationStatus.PUBLISHED || source.locked !== false
+  // Older public statistics documents predate the explicit lock flag. The
+  // public history mapper exposed their settled results as unlocked.
+  if (!source || source.publicationStatus !== TipPublicationStatus.PUBLISHED
+    || (source.locked !== undefined && source.locked !== false)
     || !isFinishedForStats(source.status as TicketStatus) || !isCalendarDay(source.date) || source.date > today
     || typeof source.isVip !== 'boolean' || !Array.isArray(source.matches) || !source.matches.length || source.matches.length > 40) return null;
   const id = text(source.id, 240), totalOdds = numeric(source.totalOdds);
