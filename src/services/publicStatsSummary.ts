@@ -1,16 +1,10 @@
 import type { GlobalStats, TicketProductType } from '../types';
 import { readPublicTicketSummary } from './publicTicketData';
 import { createPublicStatsReader } from './publicStatsView';
-import { withRequestTimeout } from '../utils/async';
 
 const publicStatsReader = createPublicStatsReader({
   loadShared: readPublicTicketSummary,
-  loadFallback: async () => {
-    const response = await withRequestTimeout((signal) => fetch('/public-stats-summary.json', {
-      headers: { Accept: 'application/json' }, signal,
-    }), { timeoutMs: 4_000 });
-    return response.ok ? response.json() : null;
-  },
+  loadFallback: async () => null,
 });
 
 export const readPublicStatsView = publicStatsReader.read;

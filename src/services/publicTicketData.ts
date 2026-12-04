@@ -1,61 +1,88 @@
 import {
-  parsePublicTicketArchive, parsePublicTicketSummary, PUBLIC_TICKET_FULL_LIMIT, PUBLIC_TICKET_SNAPSHOT_SCHEMA,
-  sanitizePublicTicketArchive, ticketSnapshotDay, type PublicTicketArchive, type PublicTicketSummary,
+  parsePublicTicketArchive, parsePublicTicketSummary, type PublicTicketArchive, type PublicTicketSummary,
 } from '../utils/publicTicketSnapshot';
 
-const url = '/api/daily-results?action=';
-type Reader<T> = {expires:number; pending:Promise<T>};
-let summaryRead: Reader<PublicTicketSummary | null> | undefined;
-let archiveRead: Reader<PublicTicketArchive | null> | undefined;
+const endpoint = '/api/daily-results?action=';
 const freshMs = 60_000;
+const retryMs = 15_000;
+type Snapshot = PublicTicketArchive | PublicTicketSummary;
+type Pending<T> = { expires: number; result: Promise<T | null> };
+
+const isOlder = (snapshot: Snapshot, previous: Snapshot) =>
+  Date.parse(snapshot.generatedAt) < Date.parse(previous.generatedAt);
 
 const fetchData = async (path: string) => {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 3800);
   try {
-    const response = await fetch(path, {credentials:'omit',signal:controller.signal});
+    const response = await fetch(path, { credentials: 'omit', signal: controller.signal });
     return response.ok ? await response.json() : null;
   } catch { return null; }
   finally { clearTimeout(timeout); }
 };
 
-export function readPublicTicketSummary():Promise<PublicTicketSummary | null> {
-  const now = Date.now();
-  if (summaryRead && summaryRead.expires > now) return summaryRead.pending;
-  const entry: Reader<PublicTicketSummary | null> = {expires:now+freshMs,pending:Promise.resolve(null)};
-  entry.pending = fetchData(url+'public-ticket-summary').then(value => parsePublicTicketSummary(value)).then(value => {
-    if (!value) entry.expires = Date.now()+15_000;
-    return value;
-  });
-  summaryRead=entry;
-  return entry.pending;
+function createSnapshotReader<T extends Snapshot>(action: string, parse: (value: unknown) => T | null) {
+  const storageKey = `eliteVipTips:verified:${action}:v1`;
+  let current: Pending<T> | undefined;
+  let lastVerified: T | null = null;
+  let lastStorageValue: string | null = null;
+
+  function readLastVerified() {
+    try {
+      const stored = window.localStorage.getItem(storageKey);
+      if (stored && stored !== lastStorageValue) {
+        lastStorageValue = stored;
+        const verified = parse(JSON.parse(stored));
+        if (verified && (!lastVerified || isOlder(lastVerified, verified))) lastVerified = verified;
+      }
+    } catch { /* Storage may be unavailable or contain damaged data. */ }
+    return lastVerified;
+  }
+
+  function read(): Promise<T | null> {
+    const now = Date.now();
+    if (current && current.expires > now) return current.result;
+
+    const pending: Pending<T> = {
+      expires: now + freshMs,
+      result: fetchData(endpoint + action).then((value) => {
+        const received = parse(value);
+        const previous = received && received.generatedAt === lastVerified?.generatedAt ? lastVerified : readLastVerified();
+        if (!received || previous && isOlder(received, previous)) {
+          pending.expires = Date.now() + retryMs;
+          return previous ? { ...previous, freshness: 'saved' } : null;
+        }
+        if (received.generatedAt !== previous?.generatedAt) {
+          try {
+            const stored = JSON.stringify(received);
+            window.localStorage.setItem(storageKey, stored);
+            lastStorageValue = stored;
+          } catch { /* The current tab can still retain the verified snapshot. */ }
+        }
+        lastVerified = received;
+        return received;
+      }),
+    };
+    current = pending;
+    return pending.result;
+  }
+
+  return { read, reset: () => { current = undefined; } };
 }
 
-export function readPublicTicketData():Promise<PublicTicketArchive | null> {
-  const now = Date.now();
-  if (archiveRead && archiveRead.expires > now) return archiveRead.pending;
-  const entry: Reader<PublicTicketArchive | null> = {expires:now+freshMs,pending:Promise.resolve(null)};
-  entry.pending = fetchData(url+'public-ticket-archive').then(async value => {
-    const parsed = parsePublicTicketArchive(value);
-    if (parsed) return parsed;
-    entry.expires = Date.now()+15_000;
-    if (import.meta.env?.VITE_PUBLIC_HISTORY_SNAPSHOT_ENABLED === 'false') return null;
-    const fallback = await fetchData('/public-history-snapshot.json');
-    if (!fallback || !Array.isArray(fallback.tips) || fallback.tips.length > PUBLIC_TICKET_FULL_LIMIT
-      || typeof fallback.generatedAt !== 'string' || !Number.isFinite(Date.parse(fallback.generatedAt))) return null;
-    const tips = sanitizePublicTicketArchive(fallback.tips,ticketSnapshotDay());
-    return tips.length ? {
-      schemaVersion:PUBLIC_TICKET_SNAPSHOT_SCHEMA, generatedAt:fallback.generatedAt, latestTicketDate:tips[0].date,
-      count:tips.length, tips, freshness:'saved' as const,
-    } : null;
-  });
-  archiveRead=entry;
-  return entry.pending;
-}
+const summaryReader = createSnapshotReader('public-ticket-summary', (value) => {
+  const summary = parsePublicTicketSummary(value);
+  return summary && summary.count === summary.stats.all.completedCount
+    && summary.generatedAt === summary.stats.generatedAt ? summary : null;
+});
+const archiveReader = createSnapshotReader('public-ticket-archive', parsePublicTicketArchive);
+
+export const readPublicTicketSummary = summaryReader.read;
+export const readPublicTicketData = archiveReader.read;
 
 export function resetPublicTicketDataCache() {
   // Called after a local authorized change; subsequent reads still go to the
   // published shared projection and can never query guest Firestore.
-  summaryRead = undefined;
-  archiveRead = undefined;
+  summaryReader.reset();
+  archiveReader.reset();
 }

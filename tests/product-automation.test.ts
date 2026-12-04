@@ -192,6 +192,45 @@ test('Safe Pick fills a partial primary pool from API-Football with a valid back
   }
 });
 
+test('Safe Pick retains in-range bookmaker offers beyond the ten-row proposal window', async () => {
+  const fetchBefore = globalThis.fetch;
+  const keyBefore = process.env.ODDS_API_KEY;
+  process.env.ODDS_API_KEY = 'unit-safe-pick-priced-window';
+  const sport = { key: 'soccer_epl', title: 'EPL', active: true, has_outrights: false };
+  const events = pool(12).map((item, index) => ({
+    id: item.id, sport_key: sport.key, home_team: item.homeTeam, away_team: item.awayTeam,
+    commence_time: item.kickoffAt,
+    bookmakers: [
+      { title: 'Higher book', last_update: now.toISOString(), markets: [{ key: 'h2h', outcomes: [{ name: item.homeTeam, price: 1.9 }] }] },
+      { title: 'In-range book', last_update: now.toISOString(), markets: [{ key: 'h2h', outcomes: [{ name: item.homeTeam, price: index < 10 ? 1.85 : 1.45 }] }] },
+    ],
+  }));
+  globalThis.fetch = async input => {
+    const url = new URL(String(input));
+    if (url.hostname === 'api.the-odds-api.com') return Response.json(url.pathname === '/v4/sports/' ? [sport] : events);
+    return Response.json(url.hostname.includes('thesportsdb') ? { events: [] } : []);
+  };
+  try {
+    const db = new MemoryFirestore();
+    await runProductPublication(db as any, date, false, now);
+    const safe = saved(db, 'safe_pick');
+    assert.deepEqual(safe.matches.map(match => [match.homeTeam, match.odds]), [['Home 10', 1.45], ['Home 11', 1.45]]);
+    assert.equal(safe.totalOdds, 2.1);
+    const diagnostic = db.documents.get(`dailyAutomation/products-${date}`)?.safePick;
+    assert.equal(diagnostic?.outcome, 'published');
+    assert.equal(diagnostic.sources.primaryFixtures, 12);
+    assert.equal(diagnostic.sources.primaryQuoted, 12);
+    assert.equal(diagnostic.selection.eligibleFixtures, 2);
+    assert.equal(diagnostic.selection.validPairs, 1);
+    assert.equal(diagnostic.selection.rejected.oddsRange, 10);
+    assert.equal(diagnostic.lastGeneratedAt, now.toISOString());
+    assert.equal(db.documents.get(`publicSafePicks/${safe.id}`)?.locked, false);
+  } finally {
+    globalThis.fetch = fetchBefore;
+    if (keyBefore === undefined) delete process.env.ODDS_API_KEY; else process.env.ODDS_API_KEY = keyBefore;
+  }
+});
+
 test('Safe Pick treats close kickoff times and equivalent club suffixes as one match across sources', () => {
   const [pick] = pool(1);
   const duplicate = { ...pick, fixtureId: 123, homeTeam: `${pick.homeTeam} BC`, time: '19:05', kickoffTime: '19:05',
@@ -209,6 +248,7 @@ test('Belgrade event times respect winter/summer offsets and admin date/time edi
 test('dry-run plans both products but makes zero database writes; live publication is atomic and locked publicly', async () => {
   const db = new MemoryFirestore();
   const dry = await publishProductTickets(db as any, date, pool(), now, true);
+  assert.ok(dry.dryRun);
   assert.equal(dry.saved, 0);
   assert.equal(dry.plannedWrites, 7);
   assert.equal(db.documents.size, 0);

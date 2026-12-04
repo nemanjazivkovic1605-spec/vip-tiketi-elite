@@ -20,6 +20,8 @@ const readFreeProjection: ReadProjections = async (date, limit) => {
 
 const readLastAttempt = async (date: string): Promise<unknown> =>
   (await initAdminDb().collection('dailyAutomation').doc(date).get()).data()?.lastAttempt;
+const readProductAttempt = async (date: string) =>
+  (await initAdminDb().collection('dailyAutomation').doc(`products-${date}`).get()).data()?.safePick ?? null;
 
 const explicitTime = (value: unknown, now: Date): string | null => {
   // Missing or legacy publication timestamps are not inferred from match date, createdAt, or last update.
@@ -51,6 +53,7 @@ export function createDailyPublicationStatusHandler(
   read: ReadProjections = readFreeProjection,
   clock = () => new Date(),
   readAttempt: (date: string) => Promise<unknown> = readLastAttempt,
+  readSafePick?: (date: string) => Promise<unknown>,
 ) {
   return async (request: IncomingMessage, response: ServerResponse) => {
     response.setHeader('Cache-Control', 'private, no-store');
@@ -68,12 +71,14 @@ export function createDailyPublicationStatusHandler(
       return sendJson(response, 400, { error: 'Izaberite jedan datum, od prethodnih sedam dana do prekosutra.' });
     }
     try {
-      const [rows, attempt] = await Promise.all([read(date, MAX_PROJECTIONS + 1), readAttempt(date)]);
-      return sendJson(response, 200, { ...summarizeFreePublication(date, rows, now), lastAttempt: readPublicationAttempt(attempt, now) });
+      const [rows, attempt, product] = await Promise.all([read(date, MAX_PROJECTIONS + 1), readAttempt(date),
+        readSafePick?.(date).then(value => ({ data: value, available: true })).catch(() => ({ data: null, available: false }))]);
+      return sendJson(response, 200, { ...summarizeFreePublication(date, rows, now), lastAttempt: readPublicationAttempt(attempt, now),
+        ...(product ? { safePick: product } : {}) });
     } catch {
       return sendJson(response, 503, { error: 'Status FREE objave nije dostupan.' });
     }
   };
 }
 
-export const dailyPublicationStatusHandler = createDailyPublicationStatusHandler();
+export const dailyPublicationStatusHandler = createDailyPublicationStatusHandler(undefined, undefined, undefined, undefined, readProductAttempt);

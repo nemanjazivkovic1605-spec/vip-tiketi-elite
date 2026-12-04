@@ -9,7 +9,7 @@ import { fullTimeFixtureScore } from './resultScores.js';
 import { matchesResultFixture } from './freeFootballFeeds.js';
 import { resultQueueCursor } from './resultsQueue.js';
 import { addDays, localDate } from './sportsApi.js';
-import { AUTOMATED_PRODUCTS, PRODUCT_AUTOMATION, buildProductTicket, loadProductPicks, productMatchKickoff,
+import { AUTOMATED_PRODUCTS, PRODUCT_AUTOMATION, buildProductTicket, emptyProductSelectionAudit, loadProductPicks, productMatchKickoff,
   productSettlement, productTicketId, type AutomatedProduct, type ProductPick } from './productTickets.js';
 
 const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value));
@@ -19,13 +19,15 @@ const reference = (db: Firestore, path: string) => db.doc(path);
 const writesAllowed = () => !process.env.VERCEL_ENV || process.env.VERCEL_ENV === 'production' || Boolean(process.env.FIRESTORE_EMULATOR_HOST);
 const PRODUCT_RESULT_PROVIDER_VERSION = 3;
 type StoredProductTicket = Tip & { resultCheckVersion?: number };
+type ProductSources = Awaited<ReturnType<typeof loadProductPicks>>['sources'];
+const safePickSkipReason = 'Nema dva odgovarajuca buduca meca za Safe Pick dubl sa pojedinacnim kvotama 1.20-1.75 i ukupnom kvotom 1.50-3.00.';
 export const productMatchFingerprint = (match: Match, date: string) => createHash('sha256').update(JSON.stringify([
   match.id, match.homeTeam, match.awayTeam, match.league, match.eventDate || date, match.eventTime || match.time, match.prediction,
 ])).digest('hex');
 const resolvedLeg = (match: Match, date: string) => finished(match.status)
   && (match.resultManualOverride || match.settledFor === productMatchFingerprint(match, date));
 
-export async function publishProductTickets(db: Firestore, date: string, pool: ProductPick[], now = new Date(), dryRun = false) {
+export async function publishProductTickets(db: Firestore, date: string, pool: ProductPick[], now = new Date(), dryRun = false, sources?: ProductSources, startedAt = now) {
   if (!dryRun && !writesAllowed()) throw new Error('Automatski upis proizvoda je dozvoljen samo na produkciji ili u emulatoru.');
   return db.runTransaction(async transaction => {
     const manifestRef = stateRef(db, date);
@@ -36,6 +38,7 @@ export async function publishProductTickets(db: Firestore, date: string, pool: P
     const reservations = new Map<string, { type: string; id: string }>((manifest.data()?.published || []).map((item: any) => [item.type, item]));
     const results: Array<{ type: AutomatedProduct; id?: string; status: string; reason?: string; ticket?: Tip }> = [];
     const plans: Tip[] = [];
+    const selection = emptyProductSelectionAudit();
     for (const [index, type] of AUTOMATED_PRODUCTS.entries()) {
       const manualTicket = manual.docs.find(doc => doc.data().publicationStatus === TipPublicationStatus.PUBLISHED
         && getTicketProductType({ ...doc.data(), id: doc.id } as Tip) === type);
@@ -44,11 +47,11 @@ export async function publishProductTickets(db: Firestore, date: string, pool: P
         results.push({ type, id: reservations.get(type)?.id, status: 'reserved' });
         continue;
       }
-      const ticket = buildProductTicket(type, date, pool, now);
+      const ticket = buildProductTicket(type, date, pool, now, type === 'safe_pick' ? selection : undefined);
       if (!ticket || ticket.matches.some(match => productMatchKickoff(match, date) < now.getTime() + 30 * 60000)) {
         results.push({ type, status: 'skipped', reason: type === 'elite_ticket'
           ? 'Nema 2-6 validnih buducih meceva sa stvarnim kvotama i ukupnom kvotom najmanje 2.50.'
-          : 'Nema dva odgovarajuca buduca meca za Safe Pick dubl sa pojedinacnim kvotama 1.20-1.75 i ukupnom kvotom 1.50-3.00.' });
+          : safePickSkipReason });
         continue;
       }
       plans.push(ticket);
@@ -59,9 +62,21 @@ export async function publishProductTickets(db: Firestore, date: string, pool: P
     const skipped = results.filter(item => item.status === 'skipped').map(({ type, reason }) => ({ type, reason }));
     const manifestChanged = JSON.stringify(manifest.data()?.published || []) !== JSON.stringify([...plannedReservations.values()])
       || JSON.stringify(manifest.data()?.skipped || []) !== JSON.stringify(skipped);
+    const safe = results.find(item => item.type === 'safe_pick')!;
+    const previous = manifest.data()?.safePick;
+    const fetched = sources && (sources.primaryFixtures > 0 || sources.backup === 'available' || sources.backup === 'partial'
+      || !sources.primaryIssues.includes('fixtures_unavailable') && !sources.primaryIssues.includes('odds_not_configured'));
+    const attempt = sources ? {
+      startedAt: startedAt.toISOString(), at: now.toISOString(), outcome: safe.status,
+      sources, selection: safe.status === 'reserved' ? null : selection,
+      lastFetchedAt: fetched ? now.toISOString() : previous?.lastFetchedAt ?? null,
+      lastGeneratedAt: safe.status === 'published' ? now.toISOString() : previous?.lastGeneratedAt ?? null,
+    } : null;
+    const recordAttempt = attempt && (!previous?.startedAt || attempt.startedAt >= previous.startedAt);
     const safePickProjectionWrites = plans.filter(ticket => ticket.type === 'safe_pick').length;
-    if (dryRun) return { date, dryRun: true, saved: 0,
-      plannedWrites: plans.length * 2 + safePickProjectionWrites + (manifestChanged ? 2 : 0), results };
+    if (dryRun) return { date, dryRun: true as const, saved: 0,
+      plannedWrites: plans.length * 2 + safePickProjectionWrites + (manifestChanged ? 2 : recordAttempt ? 1 : 0),
+      results, ...(attempt ? { safePick: attempt } : {}) };
     for (const ticket of plans) {
       transaction.create(db.collection('tickets').doc(ticket.id), plain(ticket));
       transaction.set(db.collection('publicTickets').doc(ticket.id), plain(mapTicketForPublic(ticket)));
@@ -71,13 +86,16 @@ export async function publishProductTickets(db: Firestore, date: string, pool: P
       reservations.set(ticket.type!, { type: ticket.type!, id: ticket.id });
     }
     const published = [...reservations.values()];
+    if (manifestChanged || recordAttempt) {
+      transaction.set(manifestRef, { published, skipped, updatedAt: now.toISOString(),
+        ...(recordAttempt ? { safePick: attempt } : {}) }, { merge: true });
+    }
     if (manifestChanged) {
-      transaction.set(manifestRef, { published, skipped, updatedAt: now.toISOString() }, { merge: true });
       transaction.set(db.collection('automationLogs').doc(`products-seed-${date}`), {
         action: 'products-seed', date, saved: plans.length, results: results.map(({ ticket, ...item }) => item), createdAt: now.toISOString(),
       });
     }
-    return { date, dryRun: false, saved: plans.length, results };
+    return { date, dryRun: false as const, saved: plans.length, results, ...(attempt ? { safePick: attempt } : {}) };
   });
 }
 
@@ -89,7 +107,7 @@ export async function runProductPublication(db: Firestore, date: string, dryRun 
     return { date, saved: 0, reserved: true, dryRun };
   }
   const data = await loadProductPicks(date, now, deadline);
-  const result = await publishProductTickets(db, date, data.picks, new Date(Math.max(now.getTime(), Date.now())), dryRun);
+  const result = await publishProductTickets(db, date, data.picks, new Date(Math.max(now.getTime(), Date.now())), dryRun, data.sources, now);
   return { ...result, fixtures: data.fixtures, validPicks: data.picks.length, warnings: data.warnings };
 }
 
