@@ -11,6 +11,9 @@ import { dailyPublicationStatusHandler } from '../server/dailyPublicationStatus.
 import { attemptPublicationDiagnostics, publicationAttempt, publicationAttemptOutcome, publicationIsDryRun, recordPublicationAttempt, type PublicationAttempt } from '../server/dailyPublicationAttempt.js';
 import { isGroundedDailyAnalysis } from '../server/dailyPickSelection.js';
 import { dailyDraftRunner } from '../server/ai/dailyDraftRunner.js';
+import { isProductDiagnosticsRunnerRequest } from '../server/resultsRunnerAuth.js';
+import { isProductionDeployment } from '../server/runtimeEnvironment.js';
+import { emptyProductSelectionAudit, loadProductPicks, selectProductPicks } from '../server/productTickets.js';
 
 export const maxDuration = 300;
 
@@ -22,6 +25,27 @@ export default async function handler(request: IncomingMessage, response: Server
   if (modes.includes('analysis-drafts')) {
     if (modes.length !== 1) return sendJson(response, 400, { error: 'Izaberite samo jedan režim.' });
     return dailyDraftRunner(request, response, url);
+  }
+  if (modes.includes('product-diagnostics')) {
+    if (request.method !== 'POST') return sendJson(response, 405, { error: 'Method not allowed.' });
+    if (!isProductionDeployment() || !(await isProductDiagnosticsRunnerRequest(request) || await isAdminRequest(request)))
+      return sendJson(response, 403, { error: 'Potrebna je autorizacija za dijagnostiku proizvoda.' });
+    const dates = url.searchParams.getAll('date');
+    const now = new Date();
+    const today = localDate(now);
+    const date = dates[0] ?? today;
+    if (modes.length !== 1 || dates.length > 1 || !validDate(date) || date < today || date > addDays(today, 2)
+      || [...url.searchParams.keys()].some(key => key !== 'mode' && key !== 'date'))
+      return sendJson(response, 400, { error: 'Izaberite jedan datum, od danas do prekosutra.' });
+    try {
+      const data = await loadProductPicks(date, now, Date.now() + 100_000);
+      const selection = emptyProductSelectionAudit();
+      const picks = selectProductPicks(data.picks, 'safe_pick', date, new Date(), selection);
+      return sendJson(response, 200, { date, dryRun: true, sources: data.sources, selection, wouldGenerate: picks.length === 2 });
+    } catch {
+      console.warn('Safe Pick diagnostics provider scan failed.');
+      return sendJson(response, 502, { error: 'Provera izvora za Safe Pick trenutno nije dostupna.' });
+    }
   }
   // Status has a separate gate; it cannot reach cron, providers, or writes.
   if (modes.includes('publication-status')) {

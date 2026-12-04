@@ -9,6 +9,7 @@ const COLLECTOR_AUDIENCE = 'https://eliteviptips.com/api/football-analytics';
 const COLLECTOR_WORKFLOW = `${REPOSITORY}/.github/workflows/football-data-collector.yml@refs/heads/main`;
 const DRAFT_AUDIENCE = 'https://eliteviptips.com/api/daily-picks?mode=analysis-drafts';
 const DRAFT_WORKFLOW = `${REPOSITORY}/.github/workflows/daily-analysis-drafts.yml@refs/heads/main`;
+const PRODUCT_DIAGNOSTICS_AUDIENCE = 'https://eliteviptips.com/api/daily-picks?mode=product-diagnostics';
 const PUBLIC_TICKET_AUDIENCE = 'https://eliteviptips.com/api/daily-results?action=refresh-public-ticket-snapshot';
 const PUBLIC_TICKET_WORKFLOW = `${REPOSITORY}/.github/workflows/public-ticket-snapshot.yml@refs/heads/main`;
 type SigningKey = JsonWebKey & { kid?: string };
@@ -75,6 +76,13 @@ export const isFootballCollectorRequest = (request: IncomingMessage) =>
 
 export const isDailyDraftRunnerRequest = (request: IncomingMessage) =>
   isRunnerRequest(request, (token, keys) => verifyDailyDraftRunnerToken(token, keys));
+
+export function verifyProductDiagnosticsRunnerToken(token: string, keys: SigningKey[], now = Math.floor(Date.now() / 1000)) {
+  return verifyRunnerToken(token, keys, PRODUCT_DIAGNOSTICS_AUDIENCE, DRAFT_WORKFLOW, ['push', 'workflow_dispatch'], now);
+}
+
+export const isProductDiagnosticsRunnerRequest = (request: IncomingMessage) =>
+  isRunnerRequest(request, verifyProductDiagnosticsRunnerToken);
 
 export const isPublicTicketSnapshotRunnerRequest = (request: IncomingMessage) =>
   isRunnerRequest(request, (token, keys) => verifyPublicTicketSnapshotRunnerToken(token, keys));

@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Award, BarChart3, ChevronRight, Lock, Target, TrendingUp, Zap } from 'lucide-react';
 import { mockTipsService } from '../services/mockTips';
 import { readPublicStatsView } from '../services/publicStatsSummary';
+import { resetPublicTicketDataCache } from '../services/publicTicketData';
 import { GlobalStats, MonthlyStats, TicketStatus, Tip, type TicketProductType } from '../types';
 import { getTicketUnitsStake, isPredictionLockedForUser } from '../utils/tickets';
 import { useAuth } from '../hooks/useAuth';
@@ -69,6 +70,7 @@ export default function Stats() {
   const [monthHasMore, setMonthHasMore] = useState(false);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [monthLoading, setMonthLoading] = useState(false);
+  const [monthLoadError, setMonthLoadError] = useState(false);
   const monthRequest = useRef(0);
   const monthDetailsRef = useRef<HTMLDivElement>(null);
   const [monthDetailsVisible, setMonthDetailsVisible] = useState(false);
@@ -137,11 +139,13 @@ export default function Stats() {
     const version = ++monthRequest.current;
     let active = true;
     setMonthTips([]);
+    setMonthCursor(undefined);
     setMonthHasMore(false);
+    setMonthLoadError(false);
     setMonthLoading(Boolean(selectedMonth && monthDetailsVisible));
     if (selectedMonth && monthDetailsVisible) void mockTipsService.getHistoryPage({ month: selectedMonth.key, category: statsFilter }).then((page) => {
       if (active) { setMonthTips(page.tips); setMonthCursor(page.cursor); setMonthHasMore(page.hasMore); }
-    }).catch((error) => { if (active) setLoadError('Statistika trenutno nije dostupna.'); })
+    }).catch(() => { if (active && version === monthRequest.current) setMonthLoadError(true); })
       .finally(() => { if (active && version === monthRequest.current) setMonthLoading(false); });
     return () => { active = false; monthRequest.current++; };
   }, [selectedMonth?.key, statsFilter, refreshVersion, monthDetailsVisible]);
@@ -149,13 +153,20 @@ export default function Stats() {
     if (!selectedMonth || monthLoading) return;
     const version = monthRequest.current;
     setMonthLoading(true);
+    setMonthLoadError(false);
     try {
       const page = await mockTipsService.getHistoryPage({ month: selectedMonth.key, category: statsFilter, cursor: monthCursor });
       if (version !== monthRequest.current) return;
       setMonthTips((current) => [...current, ...page.tips.filter((tip) => !current.some((item) => item.id === tip.id))]);
       setMonthCursor(page.cursor);
       setMonthHasMore(page.hasMore);
+    } catch {
+      if (version === monthRequest.current) setMonthLoadError(true);
     } finally { if (version === monthRequest.current) setMonthLoading(false); }
+  };
+  const retryMonthPage = () => {
+    resetPublicTicketDataCache();
+    void loadMonthPage();
   };
   const selectedMonthKey = selectedMonth?.key;
   const selectedTicketRows = useMemo(() => {
@@ -558,13 +569,18 @@ export default function Stats() {
           {!selectedMonth && (
             <div className="text-center py-16 text-neutral-500 font-bold">Izaberi mesec za detalje.</div>
           )}
-          {selectedMonth && !monthLoading && selectedTicketRows.length === 0 && (
+          {selectedMonth && monthLoadError && (
+            <div className="mt-4" role="alert">
+              <DataLoadFailure message="Pregled meseca trenutno nije dostupan." onRetry={retryMonthPage} />
+            </div>
+          )}
+          {selectedMonth && monthDetailsVisible && !monthLoading && !monthLoadError && selectedTicketRows.length === 0 && (
             <div role="status" aria-live="polite" className="mt-4 rounded-xl border border-dashed border-white/10 bg-white/[0.03] px-4 py-6 text-center text-sm text-neutral-500">
               Detalji tiketa za izabrani mesec nisu javno dostupni.
             </div>
           )}
-          {monthHasMore && (
-            <button type="button" disabled={monthLoading} onClick={() => void loadMonthPage().catch(() => setLoadError('Pregled meseca trenutno nije dostupan.'))} className="mt-5 rounded-full border border-gold-500/30 px-5 py-2 text-sm text-gold-300 disabled:opacity-50">
+          {monthHasMore && !monthLoadError && (
+            <button type="button" disabled={monthLoading} onClick={() => void loadMonthPage()} className="mt-5 rounded-full border border-gold-500/30 px-5 py-2 text-sm text-gold-300 disabled:opacity-50">
               Ucitaj jos tiketa
             </button>
           )}

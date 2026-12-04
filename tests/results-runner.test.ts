@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
-import { isResultsRunnerRequest, verifyDailyDraftRunnerToken, verifyFootballCollectorToken, verifyResultsRunnerToken } from '../server/resultsRunnerAuth.ts';
+import { isResultsRunnerRequest, verifyDailyDraftRunnerToken, verifyFootballCollectorToken, verifyProductDiagnosticsRunnerToken, verifyResultsRunnerToken } from '../server/resultsRunnerAuth.ts';
 
 test('result scheduler accepts only a signed, unexpired token for the exact production workflow', () => {
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -82,4 +82,11 @@ test('draft runner identity is scoped to its exact main workflow and cannot requ
   }
   assert.equal(verifyResultsRunnerToken(issue(), [key], now), false);
   assert.equal(verifyFootballCollectorToken(issue(), [key], now), false);
+  const scan = { aud: 'https://eliteviptips.com/api/daily-picks?mode=product-diagnostics', event_name: 'push' };
+  assert.equal(verifyProductDiagnosticsRunnerToken(issue(scan), [key], now), true);
+  assert.equal(verifyProductDiagnosticsRunnerToken(issue({ ...scan, event_name: 'workflow_dispatch' }), [key], now), true);
+  assert.equal(verifyProductDiagnosticsRunnerToken(issue({ ...scan, event_name: 'schedule' }), [key], now), false);
+  assert.equal(verifyProductDiagnosticsRunnerToken(issue(), [key], now), false);
+  assert.equal(verifyProductDiagnosticsRunnerToken(issue({ ...scan, workflow_ref: 'other' }), [key], now), false);
+  assert.equal(verifyDailyDraftRunnerToken(issue(scan), [key], now), false);
 });

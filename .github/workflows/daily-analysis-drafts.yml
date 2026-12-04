@@ -1,6 +1,13 @@
 name: Prepare private football analysis drafts
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'api/daily-picks.ts'
+      - 'server/productTickets.ts'
+      - 'server/productAutomation.ts'
+      - '.github/workflows/daily-analysis-drafts.yml'
   schedule:
     - cron: '17 8 * * *'
       timezone: Europe/Belgrade
@@ -10,6 +17,10 @@ on:
         description: 'Sačuvaj privatne nacrte; bez potvrde samo proveri dostupnost'
         type: boolean
         default: false
+      safe_pick_date:
+        description: 'Opciona Safe Pick provera bez upisa (YYYY-MM-DD)'
+        type: string
+        default: ''
 
 permissions:
   id-token: write
@@ -25,26 +36,44 @@ jobs:
     timeout-minutes: 5
     env:
       WRITE_DRAFTS: ${{ github.event_name == 'schedule' || inputs.confirm_private_write }}
+      SAFE_PICK_DATE: ${{ inputs.safe_pick_date }}
+      EVENT: ${{ github.event_name }}
     steps:
       - name: Fetch fixtures and prepare admin-only drafts
         shell: bash
         run: |
           set -euo pipefail
+          if [ "$EVENT" = push ]; then SAFE_PICK_DATE=$(TZ=Europe/Belgrade date -d tomorrow +%F); fi
           endpoint='https://eliteviptips.com/api/daily-picks?mode=analysis-drafts'
+          if [ -n "$SAFE_PICK_DATE" ]; then
+            [[ "$SAFE_PICK_DATE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ && "$WRITE_DRAFTS" != 'true' ]] || exit 2
+            endpoint='https://eliteviptips.com/api/daily-picks?mode=product-diagnostics'
+          fi
           OIDC_URL="$ACTIONS_ID_TOKEN_REQUEST_URL"
           audience=$(jq -nr --arg audience "$endpoint" '$audience|@uri')
           token=$(curl --fail --silent --show-error --max-time 15 \
             -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
             "$OIDC_URL&audience=$audience" | jq -er '.value')
           printf '::add-mask::%s\n' "$token"
-          if [ "$WRITE_DRAFTS" != 'true' ]; then endpoint="$endpoint&dryRun=true"; fi
+          if [ -n "$SAFE_PICK_DATE" ]; then
+            endpoint="$endpoint&date=$SAFE_PICK_DATE"
+          elif [ "$WRITE_DRAFTS" != 'true' ]; then endpoint="$endpoint&dryRun=true"; fi
           result=$(mktemp)
           trap 'rm -f "$result"' EXIT
-          code=$(curl --silent --show-error --max-time 115 --output "$result" --write-out '%{http_code}' \
-            --request POST -H "Authorization: Bearer $token" "$endpoint")
+          for attempt in $(seq 1 10); do
+            code=$(curl --silent --show-error --max-time 115 --output "$result" --write-out '%{http_code}' \
+              --request POST -H "Authorization: Bearer $token" "$endpoint")
+            if [[ "$EVENT" != push || ( "$code" != 403 && "$code" != 404 ) ]]; then break; fi
+            sleep 10
+          done
           if [ "$code" != 200 ]; then
             echo "Priprema privatnih nacrta nije uspela (HTTP $code)." >&2
             exit 1
+          fi
+          if [ -n "$SAFE_PICK_DATE" ]; then
+            jq -e '.dryRun == true and (.selection | type == "object")' "$result" > /dev/null
+            jq '{date,dryRun,wouldGenerate,sources,selection}' "$result" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
           {
             echo '### Privatni FREE/VIP nacrti'

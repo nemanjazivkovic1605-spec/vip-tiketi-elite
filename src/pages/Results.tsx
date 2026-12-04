@@ -1,12 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { AlertCircle, Calendar, CheckCircle2, Clock, Search, XCircle } from 'lucide-react';
-import { mockTipsService } from '../services/mockTips';
+import DataLoadFailure from '../components/utils/DataLoadFailure';
 import { Match, TicketStatus, Tip } from '../types';
 import { formatFirstMatchStartAt, formatTicketPublishedAt, getMatchEventTime, isPublicFinishedTicket } from '../utils/tickets';
-import { readPublicTicketData } from '../services/publicTicketData';
+import { readPublicTicketData, resetPublicTicketDataCache } from '../services/publicTicketData';
+import { subscribePublicStatsSummary } from '../services/publicStatsSummary';
 import { formatLeagueName } from '../utils/leagueMapper';
 import { getHistoryMonths, isInHistoryMonth } from '../utils/historyMonths';
+import type { PublicTicketArchive } from '../utils/publicTicketSnapshot';
 
 type PublishedResult = {
   tip: Tip;
@@ -46,10 +48,35 @@ const getStatusMeta = (status: TicketStatus) => {
   return { className: 'text-neutral-500', badge: 'bg-white/5 border-white/10 text-neutral-400', icon: <Clock size={14} /> };
 };
 
+export function ResultsStatus({ loading, hasArchive, onRetry }: {
+  loading: boolean;
+  hasArchive: boolean;
+  onRetry: () => void;
+}) {
+  if (loading) return (
+    <div className="flex items-center justify-center py-20" role="status" aria-label="Učitavanje rezultata">
+      <div className="w-10 h-10 border-4 border-gold-500 border-t-transparent rounded-full animate-spin"></div>
+    </div>
+  );
+
+  if (!hasArchive) return (
+    <div role="alert">
+      <DataLoadFailure message="Arhiva rezultata trenutno nije dostupna." onRetry={onRetry} />
+    </div>
+  );
+
+  return (
+    <div className="text-center py-24 glass rounded-[3rem]">
+      <AlertCircle className="text-neutral-700 mx-auto mb-4" size={44} />
+      <h3 className="text-xl font-bold mb-2">Nema rezultata za izabrane filtere.</h3>
+    </div>
+  );
+}
+
 export default function Results() {
-  const [savedThrough, setSavedThrough] = useState<string | null>(null);
-  const [tips, setTips] = useState<Tip[]>([]);
+  const [archive, setArchive] = useState<PublicTicketArchive | null>(null);
   const [loading, setLoading] = useState(true);
+  const [attempt, setAttempt] = useState(0);
   const [selectedMonth, setSelectedMonth] = useState('all');
   const [selectedLeague, setSelectedLeague] = useState('all');
   const [selectedStatus, setSelectedStatus] = useState('all');
@@ -57,24 +84,32 @@ export default function Results() {
 
   useEffect(() => {
     let disposed = false;
+    let latestRequest = 0;
     const fetchData = async () => {
-      const archive = await readPublicTicketData().catch(() => null);
-      if (disposed) return;
-      setTips(archive?.tips ?? []);
-      setSavedThrough(archive?.freshness === 'saved' ? archive.latestTicketDate : null);
+      const request = ++latestRequest;
+      const nextArchive = await readPublicTicketData().catch(() => null);
+      if (disposed || request !== latestRequest) return;
+      setArchive(nextArchive);
       setLoading(false);
     };
 
     void fetchData();
-    const unsubscribe = mockTipsService.subscribePublicStats(() => void fetchData());
+    const unsubscribe = subscribePublicStatsSummary(() => void fetchData());
     return () => { disposed = true; unsubscribe(); };
-  }, []);
+  }, [attempt]);
+
+  const retry = () => {
+    resetPublicTicketDataCache();
+    setLoading(true);
+    setAttempt((previous) => previous + 1);
+  };
+  const savedThrough = archive?.freshness === 'saved' ? archive.latestTicketDate : null;
 
   const results = useMemo<PublishedResult[]>(() => {
-    return tips
+    return (archive?.tips ?? [])
       .filter((tip) => isPublicFinishedTicket(tip.status))
       .flatMap((tip) => tip.matches.map((match) => ({ tip, match })));
-  }, [tips]);
+  }, [archive]);
 
   const leagues = useMemo(() => {
     return Array.from(new Set(results.map(({ match }) => formatLeagueName(match.league)))).sort();
@@ -152,11 +187,7 @@ export default function Results() {
         </div>
       </div>
 
-      {loading ? (
-        <div className="flex items-center justify-center py-20">
-          <div className="w-10 h-10 border-4 border-gold-500 border-t-transparent rounded-full animate-spin"></div>
-        </div>
-      ) : filteredResults.length > 0 ? (
+      {!loading && archive && filteredResults.length > 0 ? (
         <div className="space-y-4">
           {filteredResults.map(({ tip, match }) => {
             const status = getStatusMeta(tip.status);
@@ -214,11 +245,7 @@ export default function Results() {
           })}
         </div>
       ) : (
-        <div className="text-center py-24 glass rounded-[3rem]">
-          <AlertCircle className="text-neutral-700 mx-auto mb-4" size={44} />
-          <h3 className="text-xl font-bold mb-2">Trenutno nema dostupnih rezultata.</h3>
-          <p className="text-neutral-500 max-w-sm mx-auto">Objavljeni rezultati ce biti prikazani ovde kada ih admin objavi.</p>
-        </div>
+        <ResultsStatus loading={loading} hasArchive={Boolean(archive)} onRetry={retry} />
       )}
     </div>
   );
