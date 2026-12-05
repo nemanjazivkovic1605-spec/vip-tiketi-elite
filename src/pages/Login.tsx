@@ -1,20 +1,25 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { LogIn, Mail, Lock, AlertCircle, Loader2 } from 'lucide-react';
 import { authService } from '../services/authService';
 import { publicAuthError } from '../utils/publicAuthError';
 import { safeLoginRedirect } from '../utils/loginRedirect';
+import { getEmailVerificationNotice } from '../utils/authFeedback';
 
 export default function Login() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
   const { login } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
+  const [success, setSuccess] = useState(() => getEmailVerificationNotice(
+    location.state?.emailVerified === true,
+    searchParams.get('verified'),
+  ));
   const [loading, setLoading] = useState(false);
   const [resetLoading, setResetLoading] = useState(false);
   const [resetMode, setResetMode] = useState(false);
@@ -77,24 +82,25 @@ export default function Login() {
         </div>
 
         {error && (
-          <div className="mb-6 p-4 bg-red-500/10 border border-red-500/20 text-red-500 text-sm rounded-xl flex items-center gap-3">
+          <div role="alert" className="mb-6 p-4 bg-red-500/10 border border-red-500/20 text-red-500 text-sm rounded-xl flex items-center gap-3">
             <AlertCircle size={18} />
             {error}
           </div>
         )}
 
         {success && (
-          <div className="mb-6 p-4 bg-green-500/10 border border-green-500/20 text-green-400 text-sm rounded-xl">
+          <div role="status" aria-live="polite" className="mb-6 p-4 bg-green-500/10 border border-green-500/20 text-green-400 text-sm rounded-xl">
             {success}
           </div>
         )}
 
         <form onSubmit={resetMode ? (event) => { event.preventDefault(); handlePasswordReset(); } : handleSubmit} className="space-y-6">
           <div className="space-y-2">
-            <label className="text-sm font-semibold text-neutral-400 pl-1">Email adresa</label>
+            <label htmlFor="login-email" className="text-sm font-semibold text-neutral-400 pl-1">Email adresa</label>
             <div className="relative group">
               <Mail className="absolute left-4 top-1/2 -translate-y-1/2 text-neutral-600 group-focus-within:text-gold-500 transition-colors" size={20} />
               <input 
+                id="login-email"
                 type="email" 
                 required
                 value={email}
@@ -108,7 +114,7 @@ export default function Login() {
           {!resetMode && (
           <div className="space-y-2">
             <div className="flex justify-between items-center pl-1">
-              <label className="text-sm font-semibold text-neutral-400">Lozinka</label>
+              <label htmlFor="login-password" className="text-sm font-semibold text-neutral-400">Lozinka</label>
               <button
                 type="button"
                 onClick={() => {
@@ -124,6 +130,7 @@ export default function Login() {
             <div className="relative group">
               <Lock className="absolute left-4 top-1/2 -translate-y-1/2 text-neutral-600 group-focus-within:text-gold-500 transition-colors" size={20} />
               <input 
+                id="login-password"
                 type="password" 
                 required
                 value={password}

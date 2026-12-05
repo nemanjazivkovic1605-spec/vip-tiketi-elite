@@ -62,7 +62,10 @@ export default function AuthAction() {
 
           setMessage('Email adresa je uspešno potvrđena. Preusmeravamo vas na prijavu.');
           setState('success');
-          redirectTimer = window.setTimeout(() => navigate('/login?verified=1', { replace: true }), 1800);
+          redirectTimer = window.setTimeout(
+            () => navigate('/login', { replace: true, state: { emailVerified: true } }),
+            1800,
+          );
 
           const currentUser = auth.currentUser;
           if (currentUser) {
