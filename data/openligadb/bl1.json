@@ -1,4 +1,4 @@
-{"source":"OpenLigaDB","license":"ODbL-1.0","league":"bl1","season":2026,"checkedAt":"2026-12-04T14:06:28.756Z","versions":{"11":"2026-11-29T21:24:56.217","12":"2026-11-20T12:07:02.16"},"fixtures":[
+{"source":"OpenLigaDB","license":"ODbL-1.0","league":"bl1","season":2026,"checkedAt":"2026-12-05T14:42:23.080Z","versions":{"11":"2026-11-29T21:24:56.217","12":"2026-12-05T15:40:08.333"},"fixtures":[
   {"id":83156,"group":1,"kickoffAt":"2026-08-28T18:30:00.000Z","home":"FC Bayern München","away":"VfB Stuttgart","finished":true,"ft":[5,1],"ht":[1,0]},
   {"id":83158,"group":1,"kickoffAt":"2026-08-29T13:30:00.000Z","home":"RB Leipzig","away":"Borussia Mönchengladbach","finished":true,"ft":[3,0],"ht":[1,0]},
   {"id":83161,"group":1,"kickoffAt":"2026-08-29T13:30:00.000Z","home":"1. FSV Mainz 05","away":"SC Paderborn 07","finished":true,"ft":[0,0],"ht":[0,0]},
@@ -98,7 +98,7 @@
   {"id":83249,"group":11,"kickoffAt":"2026-11-29T14:30:00.000Z","home":"SC Freiburg","away":"RB Leipzig","finished":true,"ft":[2,2],"ht":[2,0]},
   {"id":83248,"group":11,"kickoffAt":"2026-11-29T16:30:00.000Z","home":"TSG Hoffenheim","away":"FC Augsburg","finished":true,"ft":[0,4],"ht":[0,4]},
   {"id":83246,"group":11,"kickoffAt":"2026-11-29T18:30:00.000Z","home":"Borussia Dortmund","away":"Bayer 04 Leverkusen","finished":true,"ft":[1,2],"ht":[1,0]},
-  {"id":83255,"group":12,"kickoffAt":"2026-12-04T19:30:00.000Z","home":"FC Bayern München","away":"SC Paderborn 07","finished":false,"ft":null,"ht":null},
+  {"id":83255,"group":12,"kickoffAt":"2026-12-04T19:30:00.000Z","home":"FC Bayern München","away":"SC Paderborn 07","finished":true,"ft":[1,0],"ht":[1,0]},
   {"id":83256,"group":12,"kickoffAt":"2026-12-05T14:30:00.000Z","home":"RB Leipzig","away":"1. FSV Mainz 05","finished":false,"ft":null,"ht":null},
   {"id":83257,"group":12,"kickoffAt":"2026-12-05T14:30:00.000Z","home":"Bayer 04 Leverkusen","away":"Borussia Mönchengladbach","finished":false,"ft":null,"ht":null},
   {"id":83258,"group":12,"kickoffAt":"2026-12-05T14:30:00.000Z","home":"SC Freiburg","away":"TSG Hoffenheim","finished":false,"ft":null,"ht":null},
