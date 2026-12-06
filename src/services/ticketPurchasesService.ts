@@ -25,6 +25,15 @@ export const ticketPurchasesService = {
   revoke: (purchaseId: string) => request<{ purchase: TicketPurchase }>('', { action: 'revoke', purchaseId }),
 };
 
+export async function readPublicTicketKickoffs(ticketIds: string[]) {
+  const response = await fetch(`/api/ticket-purchases?mode=availability&ticketIds=${encodeURIComponent([...ticketIds].sort().join(','))}`, {
+    signal: AbortSignal.timeout(8000),
+  });
+  if (!response.ok) throw new Error('Vreme početka tiketa trenutno nije dostupno.');
+  const result = await response.json() as { kickoffs: Record<string, string> };
+  return result.kickoffs;
+}
+
 export type GuestTicketPurchaseResult = { purchase: TicketPurchase; ticket?: Tip };
 async function guestRequest<T>(token: string, body: Record<string, unknown>): Promise<T> {
   const response = await fetch('/api/ticket-purchases', {

@@ -1,4 +1,5 @@
 import { type Tip, TicketStatus, TipPublicationStatus } from '../../types.js';
+import { isPublicSafePick } from '../../utils/ticketProduct.js';
 
 export const mapTicketForPublic = (tip: Tip): Tip => {
   // Import provenance/original rows are admin-only, including on settled tickets.
@@ -99,8 +100,7 @@ export const mapTicketForVip = (tip: Tip): Tip => {
 export const mapTicketForAdmin = (tip: Tip): Tip => tip;
 
 export const mapActiveTicketForAccess = (summary: Tip, full: Tip | null, access: { canAccessFree: boolean; canAccessVip: boolean; purchasedTicketIds?: readonly string[] }): Tip => {
-  if (full?.id === summary.id && full.type === 'safe_pick' && full.isVip === false && full.locked === false
-    && [TicketStatus.PENDING, TicketStatus.POSTPONED].includes(full.status)) return full;
+  if (full?.id === summary.id && isPublicSafePick(full)) return full;
   if (full?.id === summary.id && full.publicationStatus === TipPublicationStatus.PUBLISHED
     && [TicketStatus.PENDING, TicketStatus.POSTPONED].includes(full.status)
     && (access.canAccessVip || access.canAccessFree && (full.isVip === false || access.purchasedTicketIds?.includes(full.id)))) return full;

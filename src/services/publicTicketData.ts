@@ -8,6 +8,12 @@ const retryMs = 15_000;
 type Snapshot = PublicTicketArchive | PublicTicketSummary;
 type Pending<T> = { expires: number; result: Promise<T | null> };
 
+declare global {
+  interface Window {
+    __elitePublicTicketSummaryRequest?: { startedAt: number; result: Promise<unknown> };
+  }
+}
+
 const isOlder = (snapshot: Snapshot, previous: Snapshot) =>
   Date.parse(snapshot.generatedAt) < Date.parse(previous.generatedAt);
 
@@ -21,7 +27,11 @@ const fetchData = async (path: string) => {
   finally { clearTimeout(timeout); }
 };
 
-function createSnapshotReader<T extends Snapshot>(action: string, parse: (value: unknown) => T | null) {
+function createSnapshotReader<T extends Snapshot>(
+  action: string,
+  parse: (value: unknown) => T | null,
+  load = () => fetchData(endpoint + action),
+) {
   const storageKey = `eliteVipTips:verified:${action}:v1`;
   let current: Pending<T> | undefined;
   let lastVerified: T | null = null;
@@ -45,7 +55,7 @@ function createSnapshotReader<T extends Snapshot>(action: string, parse: (value:
 
     const pending: Pending<T> = {
       expires: now + freshMs,
-      result: fetchData(endpoint + action).then((value) => {
+      result: load().then((value) => {
         const received = parse(value);
         const previous = received && received.generatedAt === lastVerified?.generatedAt ? lastVerified : readLastVerified();
         if (!received || previous && isOlder(received, previous)) {
@@ -70,11 +80,20 @@ function createSnapshotReader<T extends Snapshot>(action: string, parse: (value:
   return { read, reset: () => { current = undefined; } };
 }
 
+function loadPublicTicketSummary() {
+  const preload = typeof window === 'undefined' ? undefined : window.__elitePublicTicketSummaryRequest;
+  if (preload) {
+    delete window.__elitePublicTicketSummaryRequest;
+    if (Date.now() - preload.startedAt < freshMs) return preload.result;
+  }
+  return fetchData(`${endpoint}public-ticket-summary`);
+}
+
 const summaryReader = createSnapshotReader('public-ticket-summary', (value) => {
   const summary = parsePublicTicketSummary(value);
   return summary && summary.count === summary.stats.all.completedCount
     && summary.generatedAt === summary.stats.generatedAt ? summary : null;
-});
+}, loadPublicTicketSummary);
 const archiveReader = createSnapshotReader('public-ticket-archive', parsePublicTicketArchive);
 
 export const readPublicTicketSummary = summaryReader.read;

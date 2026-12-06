@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import type { Firestore, Transaction } from 'firebase-admin/firestore';
-import { TicketStatus, TipPublicationStatus, type Tip } from '../src/types.js';
+import { TipPublicationStatus, type Tip } from '../src/types.js';
 import { DEFAULT_EUR_RSD_RATE, SINGLE_TICKET_PRODUCTS, type SingleTicketProductId, type TicketPurchase } from '../src/utils/ticketPurchases.js';
 import { getTicketProductType } from '../src/utils/ticketProduct.js';
 import { generateTicketCode, resolveTicketCode } from '../src/utils/tickets.js';
-import { productMatchKickoff } from './productTickets.js';
+import { getFirstConfirmedTicketKickoff, isPublishedTicketAwaitingResults } from '../src/utils/ticketAvailability.js';
 
 export type PurchaseActor = { uid: string; email: string; emailVerified: boolean; isAdmin: boolean; blocked?: boolean };
 export class TicketPurchaseError extends Error {
@@ -52,11 +52,33 @@ export const assertPublished = (tip: Tip | undefined, summary: Tip | undefined) 
   }
 };
 export const paymentAvailable = (tip: Tip | undefined, summary: Tip | undefined, now: Date) => {
-  if (!tip || !summary || tip.publicationStatus !== TipPublicationStatus.PUBLISHED || summary.publicationStatus !== TipPublicationStatus.PUBLISHED
-    || ![TicketStatus.PENDING, TicketStatus.POSTPONED].includes(tip.status) || !tip.matches.length) return false;
-  const starts = tip.matches.map(match => productMatchKickoff(match, tip.date));
-  return starts.every(Number.isFinite) && Math.min(...starts) > now.getTime();
+  return Boolean(tip && summary && isPublishedTicketAwaitingResults(tip)
+    && isPublishedTicketAwaitingResults(summary) && getFirstConfirmedTicketKickoff(tip) > now.getTime());
 };
+
+export function assertTicketPaymentAvailable(tip: Tip | undefined, summary: Tip | undefined, now: Date) {
+  if (!paymentAvailable(tip, summary, now)) {
+    throw new TicketPurchaseError('Kupovina je dostupna samo pre početka prvog meča.', 409);
+  }
+}
+
+export async function readPublicTicketKickoffs(db: Firestore, ticketIds: string[]) {
+  if (ticketIds.length > 50 || ticketIds.some(id => !validPurchaseTicketId(id))) throw new TicketPurchaseError('Neispravan izbor tiketa.');
+  if (!ticketIds.length) return {};
+  const ids = [...new Set(ticketIds)];
+  const summaries = await db.getAll(...ids.map(id => db.doc(`publicTickets/${id}`)));
+  const publicIds = summaries.filter(snapshot => snapshot.exists && isPublishedTicketAwaitingResults(snapshot.data() as Tip))
+    .map(snapshot => snapshot.id);
+  if (!publicIds.length) return {};
+
+  // Existing public summaries conceal match details. Return only the cutoff for already-public tickets.
+  const tickets = await db.getAll(...publicIds.map(id => db.doc(`tickets/${id}`)));
+  return Object.fromEntries(tickets.flatMap(snapshot => {
+    if (!snapshot.exists || !isPublishedTicketAwaitingResults(snapshot.data() as Tip)) return [];
+    const first = getFirstConfirmedTicketKickoff(snapshot.data() as Tip);
+    return Number.isFinite(first) ? [[snapshot.id, new Date(first).toISOString()]] : [];
+  }));
+}
 export const buyerView = (purchase: TicketPurchase, available = false) => {
   const { approvedBy, ...safe } = purchase;
   return { ...safe, paymentAvailable: purchase.status === 'pending' && available };
@@ -80,12 +102,13 @@ export const buildTicketPurchase = (owner: { uid: string; email: string }, tip: 
   };
 };
 
-export async function requestTicketPurchase(db: Firestore, actor: PurchaseActor, ticketId: string, now = new Date()) {
+export async function requestTicketPurchase(db: Firestore, actor: PurchaseActor, ticketId: string, now?: Date) {
   assertPurchaseActor(actor);
   if (!validPurchaseTicketId(ticketId)) throw new TicketPurchaseError('Neispravan tiket.');
   const id = ticketPurchaseId(actor.uid, ticketId), ref = db.collection(COLLECTION).doc(id);
   return db.runTransaction(async transaction => {
     const [existing, ticket, summary, profile] = await transaction.getAll(ref, db.doc(`tickets/${ticketId}`), db.doc(`publicTickets/${ticketId}`), db.doc(`users/${actor.uid}`));
+    const checkedAt = now ?? new Date();
     if (!profile.exists || ['blocked'].includes(profile.data()?.status) || profile.data()?.accountStatus === 'blocked') {
       throw new TicketPurchaseError('Nalog nije dostupan za kupovinu.', 403);
     }
@@ -96,18 +119,17 @@ export async function requestTicketPurchase(db: Firestore, actor: PurchaseActor,
       const tip = ticket.exists ? { ...ticket.data(), id: ticketId } as Tip : undefined;
       let sameProduct = false;
       try { sameProduct = Boolean(tip && productFor(tip) === row.productId); } catch { /* Invalidated product. */ }
-      return buyerView(row, sameProduct && paymentAvailable(tip, summary.data() as Tip, now));
+      return buyerView(row, sameProduct && paymentAvailable(tip, summary.data() as Tip, checkedAt));
     }
     const tip = ticket.exists ? { ...ticket.data(), id: ticketId } as Tip : undefined;
-    assertPublished(tip, summary.exists ? summary.data() as Tip : undefined);
+    const publicTip = summary.data() as Tip | undefined;
+    assertPublished(tip, publicTip);
     productFor(tip!);
-    const kickoffs = tip!.matches.map(match => productMatchKickoff(match, tip!.date));
-    if (![TicketStatus.PENDING, TicketStatus.POSTPONED].includes(tip!.status) || !kickoffs.length
-      || kickoffs.some(value => !Number.isFinite(value)) || Math.min(...kickoffs) <= now.getTime()) {
-      throw new TicketPurchaseError('Kupovina je dostupna samo pre početka prvog meča.', 409);
-    }
+    assertTicketPaymentAvailable(tip, publicTip, checkedAt);
     const reference = await reservePaymentReference(db, transaction, id);
-    const purchase = buildTicketPurchase(actor, tip!, now, reference);
+    const preparedAt = now ?? new Date();
+    assertTicketPaymentAvailable(tip, publicTip, preparedAt);
+    const purchase = buildTicketPurchase(actor, tip!, preparedAt, reference);
     transaction.create(ref, plain(purchase));
     return buyerView(purchase, true);
   });

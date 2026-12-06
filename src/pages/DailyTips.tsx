@@ -1,12 +1,14 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Activity, BarChart3, CalendarDays, CircleDot, Dumbbell, Flame, Lock, Pencil, ShieldCheck, Sparkles, Star, TrendingUp } from 'lucide-react';
-import { Link } from 'react-router-dom';
 import { DailyAnalysisItem, DailyAnalysisStatus } from '../types';
 import { getDailyAnalysisDates } from '../utils/dailyDates';
 import { formatDailyPublishedAt, getKickoffTime } from '../utils/dailyPublication';
+import { getDailyAnalysisDisplayStatus } from '../utils/dailyLifecycle';
+import { getDailyAnalysisKickoff } from '../utils/kickoff';
 import { dailyAnalysesService, isQuickResultPredictionSupported } from '../services/dailyAnalysesService';
 import { useAuth } from '../hooks/useAuth';
+import { useKickoffClock } from '../hooks/useKickoffClock';
 import DataLoadFailure from '../components/utils/DataLoadFailure';
 import { withTimeout } from '../utils/async';
 import { formatLeagueName } from '../utils/leagueMapper';
@@ -24,13 +26,26 @@ const riskStyle = {
   HIGH: 'border-orange-500/25 bg-orange-500/10 text-orange-300',
 };
 
-const dailyStatusStyle = (status?: DailyAnalysisStatus) => {
+type DailyDisplayStatus = ReturnType<typeof getDailyAnalysisDisplayStatus>;
+
+const dailyStatusStyle = (status: DailyDisplayStatus) => {
   if (status === 'WON') return 'border-green-500/35 bg-green-500/12 text-green-300';
-  return 'border-orange-500/25 bg-orange-500/10 text-orange-300';
+  if (status === 'LOST') return 'border-red-500/25 bg-red-500/10 text-red-300';
+  if (status === 'ACTIVE') return 'border-orange-500/25 bg-orange-500/10 text-orange-300';
+  return 'border-white/15 bg-white/[0.05] text-neutral-300';
 };
 
-const dailyStatusLabel = (status?: DailyAnalysisStatus) =>
-  status === 'WON' ? 'PROŠAO' : 'AKTIVAN';
+const dailyStatusLabels: Record<DailyDisplayStatus, string> = {
+  ACTIVE: 'PREDSTOJI',
+  STARTED: 'MEČ POČEO',
+  UNCONFIRMED: 'TERMIN NIJE POTVRĐEN',
+  WON: 'PROŠAO',
+  LOST: 'PAO',
+  POSTPONED: 'ODLOŽEN',
+  REFUND: 'STORNIRAN',
+  PENDING_REVIEW: 'ČEKA SE POTVRDA ISHODA',
+  HIDDEN: 'SAKRIVEN',
+};
 
 const sportLabel = (sport?: string) => sport === 'basketball' ? 'KOŠARKA' : 'FUDBAL';
 
@@ -77,35 +92,6 @@ const hasDisplayMetric = (value?: string) => {
   return Boolean(normalized && !normalized.includes('nedovoljno podataka'));
 };
 
-const AccessWall = () => (
-  <div className="relative overflow-hidden rounded-[2rem] border border-gold-500/20 bg-black/45 px-5 py-12 text-center shadow-[0_18px_50px_rgba(0,0,0,0.38)] backdrop-blur-sm sm:px-8 sm:py-16">
-    <div className="pointer-events-none absolute inset-x-0 top-0 mx-auto h-36 max-w-lg bg-[radial-gradient(circle_at_top,rgba(245,158,11,0.16),transparent_68%)]" />
-    <div className="relative mx-auto flex max-w-xl flex-col items-center">
-      <span className="mb-5 inline-flex h-14 w-14 items-center justify-center rounded-2xl border border-gold-500/35 bg-gold-500/10 text-gold-300 shadow-[0_0_30px_rgba(245,158,11,0.15)]">
-        <Lock size={25} />
-      </span>
-      <h2 className="font-display text-2xl font-black text-white sm:text-3xl">Tipovi su zaključani</h2>
-      <p className="mt-3 max-w-md text-sm leading-7 text-neutral-400 sm:text-base">
-        Registruj se ili se prijavi da otključaš današnje prognoze.
-      </p>
-      <div className="mt-8 flex w-full max-w-sm flex-col justify-center gap-3 sm:flex-row">
-        <Link
-          to="/login"
-          className="inline-flex min-h-12 flex-1 items-center justify-center rounded-xl bg-gold-500 px-6 py-3 text-[11px] font-black uppercase tracking-widest text-black shadow-[0_10px_28px_rgba(245,158,11,0.18)] transition hover:bg-gold-400"
-        >
-          Prijavi se
-        </Link>
-        <Link
-          to="/register"
-          className="inline-flex min-h-12 flex-1 items-center justify-center rounded-xl border border-gold-500/30 bg-white/[0.04] px-6 py-3 text-[11px] font-black uppercase tracking-widest text-gold-300 transition hover:border-gold-500/55 hover:bg-gold-500/10"
-        >
-          Kreiraj nalog
-        </Link>
-      </div>
-    </div>
-  </div>
-);
-
 const LockedPanel = () => (
   <button
     type="button"
@@ -121,7 +107,7 @@ const LockedPanel = () => (
   </button>
 );
 
-const AnalysisCard = React.memo(function AnalysisCard({ item, canAccessVip, isAdmin, onEdit, onGenerateAi, generatingAiType, onResultSaved }: { key?: React.Key; item: DailyAnalysisItem; canAccessVip: boolean; isAdmin: boolean; onEdit: (analysis: DailyAnalysisItem) => void; onGenerateAi: (analysis: DailyAnalysisItem, analysisType: 'FREE' | 'VIP') => Promise<void>; generatingAiType?: 'FREE' | 'VIP'; onResultSaved: () => Promise<void> }) {
+const AnalysisCard = React.memo(function AnalysisCard({ item, displayStatus, canAccessVip, isAdmin, onEdit, onGenerateAi, generatingAiType, onResultSaved }: { key?: React.Key; item: DailyAnalysisItem; displayStatus: DailyDisplayStatus; canAccessVip: boolean; isAdmin: boolean; onEdit: (analysis: DailyAnalysisItem) => void; onGenerateAi: (analysis: DailyAnalysisItem, analysisType: 'FREE' | 'VIP') => Promise<void>; generatingAiType?: 'FREE' | 'VIP'; onResultSaved: () => Promise<void> }) {
   const access = item.type || item.access;
   const isVipLocked = item.locked === true || (access === 'VIP' && !canAccessVip);
   const hasOdds = Number.isFinite(Number(item.odds)) && Number(item.odds) > 1;
@@ -245,8 +231,8 @@ const AnalysisCard = React.memo(function AnalysisCard({ item, canAccessVip, isAd
           }`}>
             {access}
           </span>
-          <span className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-[8px] font-black uppercase tracking-wide ${dailyStatusStyle(item.status)}`}>
-            {dailyStatusLabel(item.status)}
+          <span className={`shrink-0 whitespace-nowrap rounded-full border px-2.5 py-1 text-[8px] font-black uppercase tracking-wide ${dailyStatusStyle(displayStatus)}`}>
+            {dailyStatusLabels[displayStatus]}
           </span>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-2 text-[9px] font-black uppercase tracking-widest text-neutral-500">
@@ -548,20 +534,17 @@ export default function DailyTips() {
 
   const activeDate = tabs.find((tab) => tab.key === activeTab)?.date || tabs[0].date;
   const activeItems = itemsByDate[activeDate] || [];
-  const hasDailyAccess = true;
+  const now = useKickoffClock(activeItems.map(getDailyAnalysisKickoff));
 
   return (
     <div className="min-h-screen bg-neutral-950 px-4 py-8 text-neutral-100 md:px-6 md:py-10">
       <section className="mx-auto max-w-7xl">
         <div className="mb-6 max-w-4xl">
-          <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-gold-500/25 bg-gold-500/10 px-3 py-1.5 text-[9px] font-black uppercase tracking-[0.22em] text-gold-300">
-            <Sparkles size={13} /> Premium value picks
-          </div>
           <h1 className="font-display text-3xl font-black tracking-tight md:text-5xl">
             Dnevni <span className="gold-text">Tipovi</span>
           </h1>
           <p className="mt-3 max-w-3xl text-sm leading-7 text-neutral-400 md:text-base">
-            Svakodnevno izdvajamo najbolje mečeve i najstabilnije tipove dana na osnovu statistike, forme i tržišta kvota.
+            FREE tipovi su dostupni bez naloga. Dodatne VIP analize dostupne su članovima sa aktivnim pristupom.
           </p>
           {isAdmin && adminAiMessage && (
             <p className="mt-4 rounded-xl border border-gold-500/20 bg-gold-500/10 px-4 py-3 text-xs font-bold text-gold-300">
@@ -593,22 +576,20 @@ export default function DailyTips() {
               <div key={item} className="h-72 animate-pulse rounded-[1.45rem] border border-white/10 bg-white/[0.03]" />
             ))}
           </div>
-        ) : !hasDailyAccess ? (
-          <AccessWall />
         ) : loadError && activeItems.length === 0 ? (
           <DataLoadFailure message={loadError} onRetry={() => void refreshAnalyses()} />
         ) : activeItems.length > 0 ? (
           <div className="grid gap-4 lg:grid-cols-2">
             <AnimatePresence mode="popLayout">
               {activeItems.map((item) => (
-                <AnalysisCard key={item.id} item={item} canAccessVip={canAccessVip} isAdmin={isAdmin} onEdit={setEditingAnalysis} onGenerateAi={generateAiAnalysis} generatingAiType={generatingAiId.startsWith(`${item.id}:`) ? generatingAiId.split(':').pop() as 'FREE' | 'VIP' : undefined} onResultSaved={refreshAnalyses} />
+                <AnalysisCard key={item.id} item={item} displayStatus={getDailyAnalysisDisplayStatus(item, now)} canAccessVip={canAccessVip} isAdmin={isAdmin} onEdit={setEditingAnalysis} onGenerateAi={generateAiAnalysis} generatingAiType={generatingAiId.startsWith(`${item.id}:`) ? generatingAiId.split(':').pop() as 'FREE' | 'VIP' : undefined} onResultSaved={refreshAnalyses} />
               ))}
             </AnimatePresence>
           </div>
         ) : (
           <div className="rounded-[2rem] border border-white/10 bg-black/35 px-6 py-16 text-center">
             <TrendingUp className="mx-auto mb-4 text-gold-500" size={38} />
-            <h2 className="font-display text-xl font-black text-white md:text-2xl">Današnje analize se trenutno pripremaju.</h2>
+            <h2 className="font-display text-xl font-black text-white md:text-2xl">Za {formatDate(activeDate)} još nema objavljenih analiza.</h2>
           </div>
         )}
       </section>

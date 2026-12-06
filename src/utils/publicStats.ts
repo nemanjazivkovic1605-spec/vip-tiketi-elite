@@ -20,6 +20,15 @@ export type PublicStatsSummary = {
   all: GlobalStats; categories: Record<TicketProductType, GlobalStats>; months: Record<string, MonthRollup>;
 };
 
+const snapshotDateFormat = new Intl.DateTimeFormat('sr-Latn-RS', {
+  dateStyle: 'medium', timeZone: 'Europe/Belgrade',
+});
+
+export const formatPublicStatsDate = (value: string) => {
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) ? snapshotDateFormat.format(timestamp) : '';
+};
+
 export const entryOrderKey = (entry: StatsEntry) => `${entry.date}|${entry.publishedAt}|${entry.id}`;
 export const monthOf = (entry?: StatsEntry | null) => entry?.date.slice(0, 7);
 export const statsEntry = (tip?: Tip | null): StatsEntry | null => {

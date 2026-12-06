@@ -2,6 +2,7 @@ import { TicketStatus, TipPublicationStatus, type DailyAnalysisItem, type Match,
 import { calculateTotalOdds, generateTicketCode, getDefaultUnitsStake, getTicketKind, unitsToRsd } from '../src/utils/tickets.js';
 import { evaluateFullTimePrediction } from '../src/utils/predictionResults.js';
 import { getAutomaticProductTicketId } from '../src/utils/ticketProduct.js';
+export { getMatchKickoff as productMatchKickoff } from '../src/utils/kickoff.js';
 import { buildCandidates, isUpcomingFixture, type Fixture, type Odds } from './dailyPickSelection.js';
 import { bestProposalOffer, buildDailyProposals, loadDailyMarketData, proposalIdentity, proposalOffers } from './dailyProposalProvider.js';
 import { freeFixturesForDate, historicalModel, matchesResultFixture, teamKey } from './freeFootballFeeds.js';
@@ -37,19 +38,6 @@ export function safeProductMarketPicks(pick: ProductPick, fixture: Fixture, odds
     .sort((a, b) => a.odds - b.odds || a.prediction.localeCompare(b.prediction))
     .map(offer => ({ ...pick, prediction: offer.prediction, odds: offer.odds, confidence: undefined,
       statisticsAvailable: false, oddsUpdatedAt: offer.updatedAt, safePickOnly: true }));
-}
-
-export function productMatchKickoff(match: Match, date: string): number {
-  const day = match.eventDate || date, time = match.eventTime || match.time;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(time)) return NaN;
-  const original = Date.parse(match.kickoffAt || '');
-  if (Number.isFinite(original) && localDate(new Date(original)) === day && timeInBelgrade(new Date(original)) === time) return original;
-  const utc = Date.parse(`${day}T${time}:00Z`);
-  const offsetName = new Intl.DateTimeFormat('en', { timeZone: 'Europe/Belgrade', timeZoneName: 'shortOffset' })
-    .formatToParts(new Date(utc)).find((part) => part.type === 'timeZoneName')?.value;
-  const hours = Number(offsetName?.match(/GMT([+-]\d+)/)?.[1]);
-  const value = utc - hours * 3600000;
-  return Number.isFinite(value) && localDate(new Date(value)) === day && timeInBelgrade(new Date(value)) === time ? value : NaN;
 }
 
 async function loadBackupProductPicks(date: string, now: Date, deadline: number, primary: ProductPick[]) {

@@ -1,4 +1,9 @@
-import { type Tip, type TicketProductType } from '../types.js';
+import { type Tip, TicketStatus, type TicketProductType, TipPublicationStatus } from '../types.js';
+
+export const isPublicSafePick = (tip: Tip) => tip.type === 'safe_pick'
+  && tip.isVip === false && tip.locked === false
+  && tip.publicationStatus === TipPublicationStatus.PUBLISHED
+  && [TicketStatus.PENDING, TicketStatus.POSTPONED].includes(tip.status);
 
 export const getAutomaticProductTicketId = (date: string, type: 'elite_ticket' | 'safe_pick') => `auto-${type}-${date}`;
 

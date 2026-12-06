@@ -22,10 +22,13 @@ import { getTicketProductLabel, getTicketProductTone, getTicketProductType } fro
 import { mapActiveTicketForAccess } from '../services/tickets/ticketMappers';
 import { ticketPurchasesService } from '../services/ticketPurchasesService';
 import { SINGLE_TICKET_PRODUCTS, type SingleTicketProductId } from '../utils/ticketPurchases';
+import { getTicketFirstKickoff, getTicketSaleState } from '../utils/ticketAvailability';
 import { isActiveTicketView } from '../utils/ticketView';
+import { useKickoffClock } from '../hooks/useKickoffClock';
 import { useModalDismiss } from '../hooks/useModalDismiss';
 
-const getTicketVisuals = (status: TicketStatus) => {
+const getTicketVisuals = (tip: Tip, now: number) => {
+  const { status } = tip;
   if (status === TicketStatus.WON) {
     return {
       card: 'border-[#262626] bg-[#141414] shadow-[0_12px_34px_rgba(0,0,0,0.24)] hover:border-[#343434]',
@@ -69,7 +72,7 @@ const getTicketVisuals = (status: TicketStatus) => {
   return {
     card: 'border-[#262626] bg-[#141414] shadow-[0_12px_34px_rgba(0,0,0,0.24)] hover:border-[#343434]',
     badge: 'bg-orange-400/12 text-orange-300 border-orange-400/30',
-    label: '⏳ AKTIVAN',
+    label: getTicketFirstKickoff(tip) <= now ? '⏳ ZAPOČET' : '⏳ AKTIVAN',
     icon: <Clock size={16} />,
     odds: 'text-neutral-100',
   };
@@ -201,6 +204,9 @@ export default function Tickets() {
     ? tips.map(tip => mapActiveTicketForAccess(tip, tip, { canAccessFree, canAccessVip: canAccessVip || isAdmin, purchasedTicketIds }))
     : applyAdminHistoryEdits(tips).filter(tip => [TicketStatus.WON, TicketStatus.LOST, TicketStatus.REFUND].includes(tip.status)),
   [tips, isActiveView, canAccessFree, canAccessVip, isAdmin, purchaseAccess, user?.id, applyAdminHistoryEdits]);
+  const kickoffTimes = useMemo(() => accessibleTips.filter(tip => tip.status === TicketStatus.PENDING)
+    .map(tip => getTicketFirstKickoff(tip)), [accessibleTips]);
+  const now = useKickoffClock(kickoffTimes);
   const selectedTip = selectedTipState ? accessibleTips.find(tip => tip.id === selectedTipState.id) || null : null;
   useModalDismiss(Boolean(selectedTip), () => setSelectedTip(null));
   const filteredTips = useMemo(() => accessibleTips.filter((tip) => {
@@ -255,14 +261,11 @@ export default function Tickets() {
           event.stopPropagation();
           showVipPopup(tip.isVip
             ? 'Aktivirajte VIP pristup ili kupite ovaj pojedinačni tiket.'
-            : 'Prijavite se i potvrdite email adresu da biste videli aktivan FREE tip.');
+            : 'Prijavite se i potvrdite email adresu da biste videli ovaj tip.');
         }}
-        className="relative rounded-xl border border-gold-400/20 bg-gold-500/10 px-4 py-2 text-sm font-black text-gold-300 transition-all hover:border-gold-400/40"
+        className="inline-flex items-center gap-1 rounded-xl border border-gold-400/20 bg-gold-500/10 px-4 py-2 text-[10px] font-black text-gold-300 transition-all hover:border-gold-400/40"
       >
-        <span className="select-none blur-[4px]">GG 1X</span>
-        <span className="absolute inset-0 flex items-center justify-center gap-1 text-[10px]">
-          <Lock size={12} /> {tip.isVip ? 'VIP TIP' : 'ZAKLJUČANO'}
-        </span>
+        <Lock size={12} /> {tip.isVip ? 'VIP TIP' : 'ZAKLJUČANO'}
       </button>
     );
   };
@@ -306,19 +309,27 @@ export default function Tickets() {
   };
 
   const renderTicketBody = (tip: Tip, compact = false) => {
-    const visuals = getTicketVisuals(tip.status);
-    const productId = (Object.keys(SINGLE_TICKET_PRODUCTS) as SingleTicketProductId[]).find(id => SINGLE_TICKET_PRODUCTS[id].category === getTicketProductType(tip));
+    const visuals = getTicketVisuals(tip, now);
+    const category = getTicketProductType(tip);
+    const isSafePick = category === 'safe_pick';
+    const productId = isSafePick ? undefined : (Object.keys(SINGLE_TICKET_PRODUCTS) as SingleTicketProductId[])
+      .find(id => SINGLE_TICKET_PRODUCTS[id].category === category);
+    const saleState = getTicketSaleState(tip, now);
 
     if (isActiveLockedTicket(tip)) {
+      const accessLabel = isSafePick ? 'Pokušajte ponovo da učitate besplatni promo tip'
+        : !tip.isVip ? 'Prijavite se i potvrdite email da biste videli ovaj tip'
+        : productId && saleState === 'open' ? 'Dostupno uz VIP pristup ili pojedinačnu kupovinu'
+        : 'Dostupno VIP članovima';
       return (
         <div className={compact ? 'space-y-3' : 'space-y-3 px-4 pb-3'}>
           <div className="rounded-xl border border-gold-500/20 bg-black/25 p-4 text-center">
             <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-xl border border-gold-500/30 bg-gold-500/10 text-gold-500">
               <Lock size={20} />
             </div>
-            <h3 className="font-display text-lg font-black text-neutral-100">Meč zaključan</h3>
+            <h3 className="font-display text-lg font-black text-neutral-100">{isSafePick ? 'Safe Pick trenutno nije dostupan' : 'Meč zaključan'}</h3>
             <p className="mt-2 text-[10px] font-bold uppercase tracking-widest text-neutral-500">
-              {tip.isVip ? productId ? 'Dostupno uz VIP pristup ili pojedinačnu kupovinu' : 'VIP tip dostupan VIP članovima' : 'Registrujte se da biste videli FREE tip'}
+              {accessLabel}
             </p>
             <div className="mt-4 grid gap-2 text-left text-xs sm:grid-cols-2">
               <div className="rounded-xl border border-white/10 bg-white/[0.03] p-3">
@@ -334,12 +345,15 @@ export default function Tickets() {
                 <span className="font-bold text-neutral-200">{formatFirstMatchAt(tip)}</span>
               </div>
             </div>
-            {tip.isVip && productId ? <Link
+            {tip.isVip && productId && saleState === 'open' ? <Link
               to={`/checkout?product=${productId}&ticketId=${encodeURIComponent(tip.id)}`}
               onClick={event => event.stopPropagation()}
               onKeyDown={event => event.stopPropagation()}
               className="mt-4 inline-block rounded-xl bg-gold-500 px-4 py-3 text-xs font-black text-black"
             >Kupi ovaj tiket · {SINGLE_TICKET_PRODUCTS[productId].priceEur}€</Link> : null}
+            {tip.isVip && productId && saleState !== 'open' && <p className="mt-4 text-xs text-neutral-400">
+              {saleState === 'started' ? 'Kupovina je zatvorena nakon početka meča.' : 'Kupovina trenutno nije dostupna.'}
+            </p>}
           </div>
         </div>
       );
@@ -388,13 +402,13 @@ export default function Tickets() {
     );
   };
 
-  const selectedVisuals = selectedTip ? getTicketVisuals(selectedTip.status) : null;
+  const selectedVisuals = selectedTip ? getTicketVisuals(selectedTip, now) : null;
 
   return (
     <div className="mx-auto max-w-[1500px] px-4 py-7 md:px-6 md:py-9">
       <div className="mb-7 text-center">
         <h1 className="mb-3 text-3xl font-display font-bold md:text-4xl">{isActiveView ? 'AKTIVNI' : 'ISTORIJA'} <span className="gold-text">{isActiveView ? 'TIKETI' : 'TIKETA'}</span></h1>
-        <p className="text-neutral-400">{isActiveView ? 'Aktuelni Elite tiket i Safe pick predlozi.' : 'Javni pregled svih završenih tiketa iz naše baze.'}</p>
+        <p className="text-neutral-400">{isActiveView ? 'Pogledajte aktuelne tikete. Safe Pick promo je dostupan bez naloga.' : 'Javni pregled svih završenih tiketa iz naše baze.'}</p>
       </div>
 
       <div className="mb-6 flex flex-col gap-3 rounded-xl border border-white/[0.08] bg-black/25 p-3 lg:flex-row lg:items-center lg:justify-between">
@@ -462,7 +476,7 @@ export default function Tickets() {
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 md:gap-4">
           <AnimatePresence mode="popLayout">
             {visibleTips.map((tip) => {
-              const visuals = getTicketVisuals(tip.status);
+              const visuals = getTicketVisuals(tip, now);
               const profit = calculateTicketUnitsProfit(tip);
               const productTone = getTicketProductTone(tip);
 
@@ -517,7 +531,7 @@ export default function Tickets() {
                           <div>Početak meča: {formatFirstMatchAt(tip)}</div>
                         </div>
                         <span className="text-[9px] font-black uppercase tracking-[0.16em] text-neutral-500">
-                          {formatPublishedAt(tip)} · {tip.ticketCode || tip.id.slice(0, 8).toUpperCase()} · {isActiveLockedTicket(tip) ? 'Aktivan tip' : `${tip.matches.length} ${tip.matches.length === 1 ? 'par' : 'parova'}`}
+                          {formatPublishedAt(tip)} · {tip.ticketCode || tip.id.slice(0, 8).toUpperCase()} · {isActiveLockedTicket(tip) ? 'Objavljen tip' : `${tip.matches.length} ${tip.matches.length === 1 ? 'par' : 'parova'}`}
                         </span>
                       </div>
 

@@ -2,8 +2,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { getAuth } from 'firebase-admin/auth';
 import type { Firestore } from 'firebase-admin/firestore';
 import { initAdminDb } from '../server/worldCupAutomation.js';
-import { assertPurchaseActor, readAdminTicketPurchases, readTicketPurchases, requestTicketPurchase, setTicketPurchaseStatus,
-  TicketPurchaseError, type PurchaseActor } from '../server/ticketPurchases.js';
+import { assertPurchaseActor, readAdminTicketPurchases, readPublicTicketKickoffs, readTicketPurchases, requestTicketPurchase, setTicketPurchaseStatus,
+  TicketPurchaseError, validPurchaseTicketId, type PurchaseActor } from '../server/ticketPurchases.js';
 import { readGuestTicketPurchase, requestGuestTicketPurchase } from '../server/guestTicketPurchases.js';
 import { hasVerifiedAdminIdentity } from '../src/utils/adminIdentity.js';
 import { readBearerToken } from '../server/http/bearerToken.js';
@@ -55,10 +55,20 @@ export const createTicketPurchasesHandler = (dependencies: { getDb: () => Firest
   response.setHeader('Referrer-Policy', 'no-referrer');
   const send = (status: number, data: unknown) => { response.statusCode = status; response.end(JSON.stringify(data)); };
   if (!['GET', 'POST'].includes(request.method || '')) return send(405, { error: 'Method not allowed.' });
-  const guestHeader = request.headers.authorization?.startsWith('Guest ');
-  const guestToken = guestHeader ? request.headers.authorization?.match(/^Guest ([a-f0-9]{64})$/)?.[1] : null;
-  if (guestHeader ? !guestToken : !readBearerToken(request.headers.authorization)) return send(401, { error: 'Potrebna je prijava ili privatan link za kupovinu.' });
   try {
+    const url = new URL(request.url || '/', 'https://eliteviptips.com');
+    const ticketIds = (url.searchParams.get('ticketIds') || '').split(',');
+    if (request.method === 'GET' && url.searchParams.get('mode') === 'availability') {
+      if (ticketIds.length > 50 || ticketIds.some(id => !validPurchaseTicketId(id))) {
+        return send(400, { error: 'Neispravan izbor tiketa.' });
+      }
+      const kickoffs = await readPublicTicketKickoffs(dependencies.getDb(), ticketIds);
+      response.setHeader('Cache-Control', 'public, max-age=0, s-maxage=15');
+      return send(200, { kickoffs });
+    }
+    const guestHeader = request.headers.authorization?.startsWith('Guest ');
+    const guestToken = guestHeader ? request.headers.authorization?.match(/^Guest ([a-f0-9]{64})$/)?.[1] : null;
+    if (guestHeader ? !guestToken : !readBearerToken(request.headers.authorization)) return send(401, { error: 'Potrebna je prijava ili privatan link za kupovinu.' });
     const body = request.method === 'POST' ? await bodyOf(request) : null;
     if (guestHeader) {
       if (!guestToken || !body) return send(401, { error: 'Privatan link nije ispravan.' });
@@ -74,11 +84,9 @@ export const createTicketPurchasesHandler = (dependencies: { getDb: () => Firest
     }
     const db = dependencies.getDb(), actor = await dependencies.identify(request, db);
     assertPurchaseActor(actor);
-    const url = new URL(request.url || '/', 'https://eliteviptips.com');
     if (request.method === 'GET') {
       if (url.searchParams.get('mode') === 'admin') return send(200, { purchases: await readAdminTicketPurchases(db, actor) });
-      const ticketIds = (url.searchParams.get('ticketIds') || '').split(',').filter(Boolean);
-      return send(200, await readTicketPurchases(db, actor, ticketIds));
+      return send(200, await readTicketPurchases(db, actor, ticketIds.filter(Boolean)));
     }
     if (body?.action === 'request' && typeof body.ticketId === 'string') {
       return send(200, { purchase: await requestTicketPurchase(db, actor, body.ticketId) });

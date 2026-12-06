@@ -72,7 +72,7 @@ export default function Login() {
           </div>
           <h2 className="text-3xl font-display font-bold mb-2">{resetMode ? 'Reset lozinke' : 'Dobrodošli nazad'}</h2>
           <p className="text-neutral-500">
-            {resetMode ? 'Unesite email adresu i poslaćemo vam link za reset lozinke.' : 'Unesite svoje podatke za pristup VIP tipovima.'}
+            {resetMode ? 'Unesite email adresu i poslaćemo vam link za reset lozinke.' : 'Prijavite se za pristup svom nalogu, članstvu i kupljenim tiketima.'}
           </p>
         </div>
 

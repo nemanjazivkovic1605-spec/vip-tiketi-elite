@@ -149,6 +149,18 @@ test('guest checkout rejects invalid credentials, email and started/free/monthly
   }
 });
 
+test('guest checkout closes at the earliest kickoff and retains prior payment status', async () => {
+  const { db, ticket } = fixture();
+  const kickoff = new Date('2099-11-10T16:30:00Z');
+  ticket.matches[1].kickoffAt = kickoff.toISOString();
+  ticket.matches[1].eventTime = '17:30';
+  const purchase = await requestGuestTicketPurchase(db as any, ticket.id, account.email, token, 'ip', new Date(kickoff.getTime() - 1));
+  await assert.rejects(() => requestGuestTicketPurchase(db as any, ticket.id, account.email, randomBytes(32).toString('hex'), 'ip', kickoff), /početka prvog meča/);
+  const receipt = await readGuestTicketPurchase(db as any, ticket.id, token, kickoff);
+  assert.equal(receipt.purchase.reference, purchase.reference);
+  assert.equal(receipt.purchase.paymentAvailable, false);
+});
+
 test('guest request quotas are transactional, do not penalize retries, and reset after their window', async () => {
   const { db, ticket } = fixture();
   const requests = await Promise.allSettled(Array.from({ length: GUEST_REQUESTS_PER_HOUR + 2 }, () => requestGuestTicketPurchase(db as any, ticket.id, account.email, randomBytes(32).toString('hex'), 'same-ip', now)));

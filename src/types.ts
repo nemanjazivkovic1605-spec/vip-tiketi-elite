@@ -122,6 +122,7 @@ export interface Tip {
   createdAt?: string;
   updatedAt?: string;
   locked?: boolean;
+  firstMatchKickoffAt?: string;
   date: string;
   matches: Match[];
   totalOdds: number;

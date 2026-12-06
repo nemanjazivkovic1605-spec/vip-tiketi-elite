@@ -42,8 +42,7 @@ import { mapActiveTicketForAccess, mapSafePickForPublic, mapTicketForAdmin, mapT
 import { formatLeagueName } from '../utils/leagueMapper';
 import { getAutomaticProductTicketId, getTicketProductType } from '../utils/ticketProduct';
 import { getDailyAnalysisDates } from '../utils/dailyDates';
-import { getStatsFromSummary, readPublicStatsSummary } from './publicStatsSummary';
-import { subscribePublicStatsSummary } from './publicStatsSummary';
+import { getStatsFromSummary, readPublicStatsSummary, readPublicStatsView, subscribePublicStatsSummary } from './publicStatsSummary';
 import { updatePublicStatsTicket } from './firestore/publicStatsWrite';
 import { readHistoryPage } from './historyPageService';
 import { preserveProductAdminEdits } from '../utils/productTicketAdminEdits';
@@ -51,6 +50,7 @@ import { activeTicketDateRange, isCurrentActiveTicket } from '../utils/activeTic
 import { recentHomepageTickets } from './homepageRecentTickets';
 import { readPublicTicketData, readPublicTicketSummary, resetPublicTicketDataCache } from './publicTicketData';
 import { projectSettledPublicTicket, ticketSnapshotDay } from '../utils/publicTicketSnapshot';
+import { readPublicTicketKickoffs } from './ticketPurchasesService';
 
 const TICKETS_COLLECTION = 'tickets';
 const PUBLIC_TICKETS_COLLECTION = 'publicTickets';
@@ -311,6 +311,8 @@ type PublicStatsBundle = {
 
 export type PublicHomepageData = {
   stats: GlobalStats;
+  statsGeneratedAt: string | null;
+  statsFreshness: 'current' | 'saved' | 'unavailable';
   recentTips: Tip[];
   recentTicketsFreshness: 'current' | 'saved' | 'unavailable';
   latestTicketDate: string | null;
@@ -480,7 +482,7 @@ export const mockTipsService = {
       return sortTicketsByDate([...new Map(docs.map(item => [item.id, mapTicketForPublic(normalizeTip({ ...item.data(), id: item.id } as Tip))])).values()])
         .filter(tip => isCurrentActiveTicket(tip)).slice(0, 50);
     });
-    return Promise.all(summaries.map(async summary => {
+    const tickets = await Promise.all(summaries.map(async summary => {
       if (getTicketProductType(summary) === 'safe_pick' && isAdminActiveTicketStatus(summary.status)) {
         try {
           const snapshot = await getDocFromServer(doc(db, PUBLIC_SAFE_PICKS_COLLECTION, summary.id));
@@ -504,6 +506,18 @@ export const mockTipsService = {
         return mapActiveTicketForAccess(summary, full, access);
       } catch { return summary; }
     }));
+    const lockedIds = tickets.filter(ticket => ticket.locked === true).map(ticket => ticket.id);
+    if (!lockedIds.length) return tickets;
+    try {
+      const kickoffs = await readPublicTicketKickoffs(lockedIds);
+      return tickets.map(ticket => {
+        const kickoff = kickoffs[ticket.id];
+        return typeof kickoff === 'string' ? { ...ticket, firstMatchKickoffAt: kickoff } : ticket;
+      });
+    } catch {
+      // The list stays readable; purchase remains unavailable until kickoff can be verified.
+      return tickets;
+    }
   },
 
   subscribeActiveTickets: (callback: () => void): (() => void) => {
@@ -654,10 +668,14 @@ export const mockTipsService = {
 
   getPublicHomepageData: async (): Promise<PublicHomepageData> => {
     const summary = await readPublicTicketSummary();
-    const stats = summary?.stats.all || await getStatsFromSummary('all') || calculateStats([]);
+    const statsView = summary ? null : await readPublicStatsView();
+    const statsSummary = summary?.stats ?? statsView?.summary;
+    const stats = statsSummary?.all ?? calculateStats([]);
     const recent = recentHomepageTickets(summary);
     return {
       stats,
+      statsGeneratedAt: statsSummary?.generatedAt ?? null,
+      statsFreshness: summary?.freshness ?? statsView?.freshness ?? 'unavailable',
       recentTips: recent.tips,
       recentTicketsFreshness: recent.freshness,
       latestTicketDate: recent.latestTicketDate,

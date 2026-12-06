@@ -36,6 +36,7 @@ import { mockTipsService, type PublicHomepageData } from '../services/mockTips';
 import { reviewsService } from '../services/reviewsService';
 import { getCheckoutPath } from '../lib/paymentProducts';
 import { type Review } from '../types';
+import { formatPublicStatsDate } from '../utils/publicStats';
 
 const formatUnits = (value = 0) => `${value >= 0 ? '+' : ''}${value.toFixed(2)}`;
 const formatPercent = (value = 0) => `${value.toFixed(1)}%`;
@@ -50,7 +51,7 @@ export default function Home() {
   const [reviewSubmitting, setReviewSubmitting] = useState(false);
   const [reviewMessage, setReviewMessage] = useState('');
   const [reviewsExpanded, setReviewsExpanded] = useState(false);
-  const { user, isVerified } = useAuth();
+  const { user } = useAuth();
   const { hash } = useLocation();
 
   useEffect(() => {
@@ -96,8 +97,7 @@ export default function Home() {
 
   const stats = homepageData?.stats;
   const hasPublicStats = Boolean(stats?.completedCount);
-  const unlockTarget = user && isVerified ? '/daily-tips' : '/register';
-  const hasVerifiedAccount = Boolean(user && isVerified);
+  const statsDate = formatPublicStatsDate(homepageData?.statsGeneratedAt);
   const canSubmitReview = Boolean(user);
   const visibleReviewCount = reviewsExpanded ? reviews.length : 6;
   const visibleReviews = reviews.slice(0, visibleReviewCount);
@@ -138,29 +138,29 @@ export default function Home() {
   const pricingCards: PricingCardProps[] = [
     {
       name: 'FREE',
-      description: 'Free tipovi za verifikovane korisnike',
+      description: 'Besplatni dnevni tipovi bez naloga',
       price: 'BESPLATNO',
-      features: ['Pristup FREE tipovima'],
+      features: ['Dnevni predlozi i kvote'],
       tone: 'free',
-      buttonLabel: hasVerifiedAccount ? 'Pogledaj tipove' : 'Registruj se',
-      target: hasVerifiedAccount ? '/daily-tips' : '/register',
+      buttonLabel: 'Pogledaj tipove',
+      target: '/daily-tips',
     },
     {
       name: 'SILVER',
-      description: 'Osnovni VIP pristup',
+      description: 'Sedam dana pristupa VIP tipovima',
       price: '15€',
       duration: '7 dana',
-      features: ['VIP tipovi', 'Pristup istoriji', 'Podrška'],
+      features: ['VIP tipovi', 'Podrška'],
       tone: 'silver',
       buttonLabel: 'Izaberi paket',
       target: getCheckoutPath('silver-7'),
     },
     {
       name: 'GOLD',
-      description: 'Najbolji odnos cene i kvaliteta',
+      description: 'Mesec dana pristupa VIP tipovima',
       price: '40€',
       duration: '30 dana',
-      features: ['VIP tipovi', 'Pristup istoriji', 'Prioritetna podrška', 'Dodatni saveti'],
+      features: ['VIP tipovi', 'Prioritetna podrška', 'Dodatni saveti'],
       tone: 'gold',
       buttonLabel: 'Izaberi paket',
       target: getCheckoutPath('gold-30'),
@@ -168,10 +168,10 @@ export default function Home() {
     },
     {
       name: 'ELITE',
-      description: 'Najisplativiji paket',
+      description: 'Devedeset dana pristupa VIP tipovima',
       price: '100€',
       duration: '90 dana',
-      features: ['VIP tipovi', 'Pristup istoriji', 'Prioritetna podrška', 'Dodatni saveti', 'Ekskluzivni tipovi'],
+      features: ['VIP tipovi', 'Prioritetna podrška', 'Dodatni saveti', 'Ekskluzivni tipovi'],
       tone: 'elite',
       buttonLabel: 'Izaberi paket',
       target: getCheckoutPath('elite-90'),
@@ -241,29 +241,40 @@ export default function Home() {
               Elite <span className="text-gold-400">VIP Tips</span>
             </h1>
             <p className="mt-5 max-w-xl text-sm leading-7 text-neutral-300 md:text-base">
-              Istražite fudbalsku statistiku i proverite javne rezultate naših tipova. FREE pristup za verifikovane korisnike i dodatni sadržaj za aktivne VIP članove.
+              Pogledajte besplatne dnevne tipove bez naloga, istražite fudbalsku statistiku i proverite rezultate u javnoj istoriji.
             </p>
             <div className="mt-7 flex flex-wrap gap-3">
               <Link
-                to={unlockTarget}
+                to="/daily-tips"
                 className="inline-flex items-center gap-2 rounded-lg bg-gold-500 px-5 py-3 text-xs font-black uppercase tracking-wide text-black shadow-[0_0_22px_rgba(245,124,0,0.3)] transition-all hover:bg-gold-400"
               >
-                Otključaj tipove <ArrowRight size={17} />
+                Pogledaj besplatne tipove <ArrowRight size={17} />
               </Link>
-              <SecondaryCta to="/stats">Pogledaj naše performanse</SecondaryCta>
+              <SecondaryCta to="/stats?category=all">Pogledaj naše performanse</SecondaryCta>
             </div>
             </motion.div>
 
           </div>
 
-          <div className="overflow-hidden rounded-xl border border-white/15 bg-black/65 backdrop-blur-md">
-            <div className="grid grid-cols-1 divide-y divide-white/10 sm:grid-cols-2 sm:divide-y-0 lg:grid-cols-4">
-              <StatCard icon={Target} label="Prolaznost" value={loading ? '...' : hasPublicStats ? formatPercent(stats?.hitRate) : '—'} />
-              <StatCard icon={Coins} label="Profit (jedinice)" value={loading ? '...' : hasPublicStats ? formatUnits(stats?.unitsProfit) : '—'} />
-              <StatCard icon={BarChart3} label="ROI" value={loading ? '...' : hasPublicStats ? formatPercent(stats?.roi) : '—'} />
-              <StatCard icon={ReceiptText} label="Završeni tiketi" value={loading ? '...' : hasPublicStats ? `+${stats?.completedCount ?? 0}` : '—'} />
+          {hasPublicStats ? (
+            <section aria-label="Ukupni rezultati svih kategorija" className="overflow-hidden rounded-xl border border-white/15 bg-black/65 backdrop-blur-md">
+              <p className="border-b border-white/10 px-4 py-2 text-xs font-semibold text-neutral-400">
+                Ukupno za sve kategorije
+                {statsDate ? ` · ${homepageData?.statsFreshness === 'saved' ? 'Sačuvani podaci od' : 'Osveženo'} ${statsDate}` : null}
+              </p>
+              <div className="grid grid-cols-2 divide-white/10 lg:grid-cols-4 lg:divide-x">
+                <StatCard icon={Target} label="Prolaznost" value={formatPercent(stats?.hitRate)} />
+                <StatCard icon={Coins} label="Profit (jedinice)" value={formatUnits(stats?.unitsProfit)} />
+                <StatCard icon={BarChart3} label="ROI" value={formatPercent(stats?.roi)} />
+                <StatCard icon={ReceiptText} label="Završeni tiketi" value={(stats?.completedCount ?? 0).toLocaleString('sr-Latn-RS')} />
+              </div>
+            </section>
+          ) : (
+            <div className="rounded-xl border border-white/15 bg-black/65 px-4 py-3 text-sm text-neutral-400">
+              <p role="status">{loading ? 'Učitavamo ukupne rezultate svih kategorija.' : 'Ukupni rezultati trenutno nisu dostupni.'}</p>
+              <Link to="/history" className="mt-1 inline-block text-gold-300 hover:underline">Otvori javnu istoriju</Link>
             </div>
-          </div>
+          )}
         </div>
       </section>
 
@@ -276,7 +287,7 @@ export default function Home() {
 
       <section className="px-5 py-4 md:px-6">
         <div className="mx-auto grid max-w-7xl overflow-hidden rounded-xl border border-white/10 bg-black/55 sm:grid-cols-2 lg:grid-cols-4">
-          <FeatureCard icon={ShieldCheck} title="Provereni tipovi" text="Visoka prolaznost na duge staze" />
+          <FeatureCard icon={ShieldCheck} title="Podaci uz svaki tiket" text="Vreme objave, kvota i ishod" />
           <FeatureCard icon={ReceiptText} title="Transparentnost" text="Javna istorija svih završenih tiketa" />
           <FeatureCard icon={UserRound} title="Stručne analize" text="Analize mečeva od našeg tima" />
           <FeatureCard icon={LockKeyhole} title="Sigurno i fer" text="Zaštita korisnika na prvom mestu" />
@@ -287,7 +298,7 @@ export default function Home() {
         <div className="mx-auto grid max-w-7xl gap-3 lg:grid-cols-[1fr_1fr_0.62fr]">
           <DailyPickCard
             title="Elite tiket"
-            description="Premium tiket sa većom kvotom i ciljem većeg profita."
+            description="Jednokratna kupovina jednog Elite tiketa bez naloga."
             price="15€"
             tone="vip"
             features={['2–6 mečeva', 'Veća kvota', 'Premium analiza']}
@@ -297,18 +308,18 @@ export default function Home() {
           />
           <DailyPickCard
             title="Safe pick"
-            description="Stabilniji predlog sa fokusom na veću prolaznost."
+            description="Dubl sa dve utakmice za koji se trenutno nudi besplatan pristup."
             price="PROMO BESPLATNO"
             tone="safe"
             badge="Popularno"
-            features={['Dubl: 2 utakmice', 'Kvota 1.50–3.00', 'Fokus na prolaznost']}
+            features={['2 utakmice', 'Ukupna kvota 1.50–3.00']}
             buttonLabel="Pogledaj Safe Pick"
             target="/tickets?active=1&category=safe_pick"
             sectionId="safe-pick"
           />
           <aside className="grid content-center gap-6 rounded-xl border border-white/10 bg-black/55 p-5">
             <CompactInfoCard icon={ShoppingCart} title="Kupovina bez pretplate" text="Pristup nakon potvrde uplate" />
-            <CompactInfoCard icon={Clock3} title="Dostupno svakog dana" text="Objava ujutru" />
+            <CompactInfoCard icon={Clock3} title="Dostupnost tiketa" text="Proverite ponudu i rok kupovine" />
             <CompactInfoCard icon={UserRound} title="Pogodno za sve igrače" text="Početnike i iskusne" />
           </aside>
         </div>
@@ -331,7 +342,7 @@ export default function Home() {
                 <Target className="text-gold-400" size={24} />
                 <h3 className="font-display text-xl font-black uppercase text-gold-100">ELITE TIKET</h3>
               </div>
-              <p className="text-sm leading-6 text-neutral-400">Premium tiket sa 2 do 6 mečeva, većom ukupnom kvotom i fokusom na veći profit.</p>
+              <p className="text-sm leading-6 text-neutral-400">Jedan tiket sa 2 do 6 mečeva. Pristup se aktivira nakon potvrde uplate.</p>
               <Link to="/tickets?active=1&category=elite_ticket" className="mt-5 inline-flex rounded-lg bg-gold-500 px-4 py-2 text-[10px] font-black uppercase tracking-widest text-black transition hover:bg-gold-400">
                 Pogledaj Elite tiket
               </Link>
@@ -353,8 +364,8 @@ export default function Home() {
       <section id="pricing" className="scroll-mt-28 px-5 py-7 md:px-6">
         <div className="mx-auto max-w-7xl">
           <div className="mb-5 text-center">
-            <h2 className="font-display text-3xl font-black uppercase text-neutral-100">Paketi pretplate</h2>
-            <p className="mt-1 text-sm text-neutral-400">Izaberi paket koji odgovara tvojim ciljevima.</p>
+            <h2 className="font-display text-3xl font-black uppercase text-neutral-100">Besplatni tipovi i VIP članstvo</h2>
+            <p className="mx-auto mt-1 max-w-3xl text-sm leading-6 text-neutral-400">Silver, Gold i Elite daju pristup VIP tipovima i aktivnim Elite tiketima na sajtu tokom izabranog perioda. <Link to="/#elite-ticket" className="text-gold-300 hover:underline">Pojedinačni Elite tiket</Link> možete kupiti i bez članstva.</p>
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {pricingCards.map((card) => <PricingCard key={card.name} {...card} />)}

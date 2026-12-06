@@ -56,7 +56,8 @@ export default function Register() {
             <UserPlus className="text-gold-500" size={32} />
           </div>
           <h2 className="text-3xl font-display font-bold mb-2">Napravi nalog</h2>
-          <p className="text-neutral-500">Kreiraj besplatan nalog i potvrdi email za pristup FREE tipovima.</p>
+          <p className="text-neutral-400">Kreirajte nalog i potvrdite email za pristup korisničkom panelu i svom članstvu.</p>
+          <Link to="/daily-tips" className="mt-3 inline-block text-sm font-bold text-gold-500 hover:underline">Pogledajte besplatne tipove bez naloga</Link>
         </div>
 
         {error && (
@@ -69,7 +70,7 @@ export default function Register() {
         {success && (
           <div className="mb-6 p-4 bg-green-500/10 border border-green-500/20 text-green-400 text-sm rounded-xl flex items-start gap-3">
             <CheckCircle size={18} className="mt-0.5 shrink-0" />
-            <span>Registracija je uspešna. Poslali smo verifikacioni email. Potvrdite email adresu za pristup FREE tipovima.</span>
+            <span>Registracija je uspešna. Potvrdite email adresu putem linka koji smo vam poslali.</span>
           </div>
         )}
 
