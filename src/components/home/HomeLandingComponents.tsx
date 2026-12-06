@@ -93,12 +93,12 @@ export function TopNoticeBar({
 
 export function StatCard({ icon: Icon, label, value }: { icon: LucideIcon; label: string; value: string }) {
   return (
-    <article className="flex min-h-24 items-center gap-4 border-white/10 px-4 py-4 md:justify-center md:border-l">
-      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-gold-500/20 bg-gold-500/10 text-gold-400">
-        <Icon size={25} />
+    <article className="flex min-h-24 items-center gap-2.5 border-white/10 px-3 py-4 sm:gap-4 sm:px-4 md:justify-center md:border-l">
+      <div aria-hidden="true" className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-gold-500/20 bg-gold-500/10 text-gold-400 min-[380px]:flex sm:h-11 sm:w-11">
+        <Icon className="h-5 w-5 sm:h-6 sm:w-6" />
       </div>
-      <div>
-        <div className="font-display text-2xl font-black text-white md:text-3xl">{value}</div>
+      <div className="min-w-0">
+        <div className="whitespace-nowrap font-display text-xl font-black tabular-nums text-white sm:text-2xl md:text-3xl">{value}</div>
         <p className="mt-1 text-[10px] font-black uppercase tracking-widest text-neutral-500">{label}</p>
       </div>
     </article>
