@@ -167,6 +167,7 @@ const approvedReviewReads = createApprovedReviewReads<QueryDocumentSnapshot<Docu
 
 export const reviewsService = {
   getApprovedReviews: approvedReviewReads.read,
+  archivedReviews: sortReviews(seedReviews),
 
   getAllReviews: async (): Promise<Review[]> => {
     const snapshot = await getDocs(query(reviewsCollection(), orderBy('createdAt', 'desc')));

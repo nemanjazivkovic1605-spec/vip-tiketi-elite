@@ -99,9 +99,9 @@ export default function Home() {
   const hasPublicStats = Boolean(stats?.completedCount);
   const statsDate = formatPublicStatsDate(homepageData?.statsGeneratedAt);
   const canSubmitReview = Boolean(user);
-  const visibleReviewCount = reviewsExpanded ? reviews.length : 6;
-  const visibleReviews = reviews.slice(0, visibleReviewCount);
-  const hasHiddenReviews = reviews.length > 6;
+  const listedReviews = [...reviews, ...reviewsService.archivedReviews];
+  const visibleReviews = reviewsExpanded ? listedReviews : listedReviews.slice(0, 6);
+  const hasHiddenReviews = listedReviews.length > 6;
 
   const handleReviewSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -407,7 +407,7 @@ export default function Home() {
               <p className="text-[10px] font-black uppercase tracking-[0.32em] text-gold-400">Utisci korisnika</p>
               <h2 className="mt-1 font-display text-2xl font-black uppercase text-white md:text-3xl">Recenzije zajednice</h2>
               <p className="mt-2 max-w-2xl text-sm leading-6 text-neutral-400">
-                Iskustva članova Elite Tips zajednice.
+                Odobrene recenzije i arhiva ranije prikazanih utisaka.
               </p>
             </div>
             {!canSubmitReview && (
@@ -436,6 +436,9 @@ export default function Home() {
                   ))}
                 </div>
                 <p className="text-sm leading-6 text-neutral-400">"{review.text}"</p>
+                {review.userId === 'seed' && (
+                  <p className="mt-3 text-xs text-neutral-400">Arhiva · utisak bez potvrde korisničkog naloga</p>
+                )}
               </article>
             ))}
           </div>
