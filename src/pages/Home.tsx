@@ -44,6 +44,8 @@ const formatPercent = (value = 0) => `${value.toFixed(1)}%`;
 export default function Home() {
   const [homepageData, setHomepageData] = useState<PublicHomepageData | null>(null);
   const [reviews, setReviews] = useState<Review[]>([]);
+  const [reviewsLoading, setReviewsLoading] = useState(true);
+  const [reviewsLoadError, setReviewsLoadError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [heroImageFailed, setHeroImageFailed] = useState(false);
@@ -80,9 +82,16 @@ export default function Home() {
 
   useEffect(() => {
     let active = true;
+    setReviewsLoading(true);
+    setReviewsLoadError(false);
     void reviewsService.getApprovedReviews({ expanded: reviewsExpanded })
       .then(next => { if (active) setReviews(next); })
-      .catch((error) => { if (active) console.warn('Reviews load failed:', error); });
+      .catch((error) => {
+        if (!active) return;
+        console.warn('Reviews load failed:', error);
+        setReviewsLoadError(true);
+      })
+      .finally(() => { if (active) setReviewsLoading(false); });
     return () => { active = false; };
   }, [reviewsExpanded]);
 
@@ -424,7 +433,19 @@ export default function Home() {
           )}
 
           <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-            {visibleReviews.map((review) => (
+            {reviewsLoading ? (
+              <p role="status" className="rounded-lg border border-white/10 bg-black/35 px-4 py-6 text-sm text-neutral-400 md:col-span-2 xl:col-span-3">
+                Učitavamo recenzije.
+              </p>
+            ) : reviewsLoadError ? (
+              <p role="status" className="rounded-lg border border-white/10 bg-black/35 px-4 py-6 text-sm text-neutral-400 md:col-span-2 xl:col-span-3">
+                Recenzije trenutno nisu dostupne. Pokušajte ponovo kasnije.
+              </p>
+            ) : visibleReviews.length === 0 ? (
+              <p className="rounded-lg border border-white/10 bg-black/35 px-4 py-6 text-sm text-neutral-400 md:col-span-2 xl:col-span-3">
+                Još nema odobrenih recenzija.
+              </p>
+            ) : visibleReviews.map((review) => (
               <article key={review.id} className="flex min-h-[190px] flex-col rounded-xl border border-white/10 bg-[#111]/85 p-4 transition hover:-translate-y-0.5 hover:border-gold-500/25 hover:bg-[#151515]">
                 <div className="mb-3 flex items-center justify-between gap-3">
                   <h3 className="font-display text-lg font-black text-white">{review.name}</h3>
@@ -500,12 +521,13 @@ export default function Home() {
 
       <section className="px-5 pb-8 md:px-6">
         <div className="mx-auto grid max-w-7xl overflow-hidden rounded-xl border border-white/10 bg-black/55 sm:grid-cols-2 lg:grid-cols-4">
-          <FeatureCard icon={Zap} title="Pravovremeni tipovi" text="Tipovi objavljeni na vreme, svaki dan" />
-          <FeatureCard icon={ShieldCheck} title="100% transparentno" text="Nema skrivanja, svi rezultati su javni" />
-          <FeatureCard icon={Headphones} title="Brza podrška" text="Tu smo za tebe kada je važno" />
-          <FeatureCard icon={UsersRound} title="Zajednica igrača" text="Pridruži se hiljadama zadovoljnih korisnika" />
+          <FeatureCard icon={Zap} title="Besplatni dnevni tipovi" text="Predlozi su dostupni bez obaveznog naloga" />
+          <FeatureCard icon={ShieldCheck} title="Javna istorija" text="Proverite završene tikete i prikazane rezultate" />
+          <FeatureCard icon={Headphones} title="Kontakt podrška" text="Pišite nam putem kontakt forme ili emaila" />
+          <FeatureCard icon={UsersRound} title="Recenzije članova" text="Recenzije objavljujemo nakon odobrenja" />
         </div>
       </section>
     </div>
   );
 }
+
