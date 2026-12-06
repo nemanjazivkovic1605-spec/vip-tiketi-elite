@@ -7,6 +7,8 @@ import { mapActiveTicketForAccess, mapTicketForPublic } from '../src/services/ti
 import { paymentReferenceCandidate, readAdminTicketPurchases, readTicketPurchases, requestTicketPurchase, setTicketPurchaseStatus, ticketPurchaseId, type PurchaseActor } from '../server/ticketPurchases.ts';
 import { createTicketPurchasesHandler } from '../api/ticket-purchases.ts';
 import { safeLoginRedirect } from '../src/utils/loginRedirect.ts';
+import { getTicketSaleState } from '../src/utils/ticketAvailability.ts';
+import { resolveBelgradeKickoff } from '../src/utils/kickoff.ts';
 
 const now = new Date('2099-11-10T08:00:00Z');
 const buyer: PurchaseActor = { uid: 'buyer', email: 'buyer@example.test', emailVerified: true, isAdmin: false };
@@ -175,6 +177,43 @@ const callHandler = async (handler: ReturnType<typeof createTicketPurchasesHandl
   await handler({ method, url, headers: authorized ? { authorization: 'Bearer synthetic-token' } : {}, body } as any, response as any);
   return { ...response, json: JSON.parse(response.body) };
 };
+
+test('public availability returns only the earliest kickoff for published tickets and closes checkout at that instant', async () => {
+  const { db, ticket, safe } = fixture();
+  const firstKickoff = '2099-11-10T16:00:00.000Z';
+  ticket.matches[1].kickoffAt = firstKickoff;
+  ticket.matches[1].eventTime = '17:00';
+  db.documents.delete(`publicTickets/${safe.id}`);
+  let reads = 0;
+  const handler = createTicketPurchasesHandler({ getDb: () => { reads++; return db as any; }, identify: async () => { throw new Error('Public cutoff requires no identity'); } });
+  for (const invalid of ['', ',invalid', '../invalid', Array.from({ length: 51 }, (_, i) => `ticket-${i}`).join(',')]) {
+    const rejected = await callHandler(handler, 'GET', `/api/ticket-purchases?mode=availability&ticketIds=${invalid}`, undefined, false);
+    assert.equal(rejected.statusCode, 400);
+    assert.equal(rejected.headers['cache-control'], 'private, no-store');
+  }
+  assert.equal(reads, 0);
+  const result = await callHandler(handler, 'GET', `/api/ticket-purchases?mode=availability&ticketIds=${ticket.id},${safe.id}`, undefined, false);
+  assert.equal(result.statusCode, 200);
+  assert.equal(result.headers['cache-control'], 'public, max-age=0, s-maxage=15');
+  assert.deepEqual(result.json, { kickoffs: { [ticket.id]: firstKickoff } });
+  const summary = { ...mapTicketForPublic(ticket), firstMatchKickoffAt: result.json.kickoffs[ticket.id] };
+  const boundary = Date.parse(firstKickoff);
+  assert.equal(getTicketSaleState(summary, boundary - 1), 'open');
+  assert.equal(getTicketSaleState(summary, boundary), 'started');
+  await assert.rejects(() => requestTicketPurchase(db as any, buyer, ticket.id, new Date(boundary)), /početka prvog meča/);
+  const purchased = await requestTicketPurchase(db as any, buyer, ticket.id, new Date(boundary - 1));
+  assert.equal(purchased.paymentAvailable, true);
+  assert.equal((await requestTicketPurchase(db as any, buyer, ticket.id, new Date(boundary))).paymentAvailable, false);
+});
+
+test('Belgrade legacy kickoff handles summer and winter offsets and daylight saving transitions', () => {
+  assert.equal(resolveBelgradeKickoff('2026-12-06', '19:00'), Date.parse('2026-12-06T18:00:00Z'));
+  assert.equal(resolveBelgradeKickoff('2026-07-06', '19:00'), Date.parse('2026-07-06T17:00:00Z'));
+  assert.equal(resolveBelgradeKickoff('2026-10-25', '02:30'), Date.parse('2026-10-25T00:30:00Z'));
+  assert.equal(resolveBelgradeKickoff('2026-10-25', '02:30', '2026-10-25T01:30:00Z'), Date.parse('2026-10-25T01:30:00Z'));
+  assert.ok(Number.isNaN(resolveBelgradeKickoff('2026-03-29', '02:30')));
+  assert.ok(Number.isNaN(resolveBelgradeKickoff('2026-02-30', '18:00')));
+});
 
 test('HTTP route rejects missing authorization, unsupported methods and forged user/price/admin fields', async () => {
   const { db, ticket } = fixture();

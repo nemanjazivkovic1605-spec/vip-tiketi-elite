@@ -1,4 +1,5 @@
 import { Tip, TicketStatus, Match, User } from '../types.js';
+import { isPublicSafePick } from './ticketProduct.js';
 
 export const UNIT_VALUE_RSD = 1000;
 
@@ -191,7 +192,8 @@ export const formatTicketPublishedAt = (tip: Pick<Tip, 'publishedAt' | 'publishe
   return formatDateTimeForDisplay(value);
 };
 
-export const formatFirstMatchStartAt = (tip: Pick<Tip, 'date' | 'matches'>) => {
+export const formatFirstMatchStartAt = (tip: Pick<Tip, 'date' | 'matches' | 'firstMatchKickoffAt'>) => {
+  if (tip.firstMatchKickoffAt) return formatDateTimeForDisplay(tip.firstMatchKickoffAt);
   const firstMatchStart = getFirstMatchStartAt(tip);
   if (!firstMatchStart && tip.matches.some(match => match.eventTimeUnknown)) return `${normalizePublishedDate(tip.date)} · Vreme nije potvrđeno`;
   return firstMatchStart ? formatDateTimeForDisplay(firstMatchStart.toISOString()) : 'Nije podeseno';
@@ -307,6 +309,7 @@ export const isPredictionLockedForUser = (
   canAccessVip: boolean,
 ) => {
   if (tip.locked) return true;
+  if (isPublicSafePick(tip)) return false;
   if (tip.isVip && !canAccessVip && !isPublicFinishedTicket(tip.status)) return true;
   if (!user || (!user.isAdmin && !user.emailVerified)) {
     return !isPublicFinishedTicket(tip.status);

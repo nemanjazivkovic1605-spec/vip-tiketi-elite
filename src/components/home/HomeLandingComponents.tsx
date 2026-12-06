@@ -43,15 +43,16 @@ export function TopNoticeBar({
     { label: 'GOLD 30 DANA', value: '40€', target: '/#pricing' },
     { label: 'ELITE 90 DANA', value: '100€', target: '/#pricing' },
   ];
+  const statsPath = '/stats?category=all';
   const statsItems = [
-    latestMonthProfitUnits === null || !latestMonthLabel ? null : { label: `PROFIT · ${latestMonthLabel}`, value: signedUnits(latestMonthProfitUnits), target: '/stats' },
-    roi === null ? null : { label: 'ROI', value: `${roi.toFixed(1)}%`, target: '/stats' },
-    hitRate === null ? null : { label: 'PROLAZNOST', value: `${hitRate.toFixed(1)}%`, target: '/stats' },
-    completedCount === null ? null : { label: 'ZAVRŠENI TIKETI', value: `${completedCount}`, target: '/stats' },
+    latestMonthProfitUnits === null || !latestMonthLabel ? null : { label: `NETO REZULTAT · ${latestMonthLabel}`, value: signedUnits(latestMonthProfitUnits), target: statsPath },
+    roi === null ? null : { label: 'ROI · UKUPNO', value: `${roi.toFixed(1)}%`, target: statsPath },
+    hitRate === null ? null : { label: 'PROLAZNOST · UKUPNO', value: `${hitRate.toFixed(1)}%`, target: statsPath },
+    completedCount === null ? null : { label: 'ZAVRŠENI TIKETI · UKUPNO', value: `${completedCount}`, target: statsPath },
   ].filter((item): item is { label: string; value: string; target: string } => Boolean(item));
   const items = [
     ...offerItems,
-    ...(statsItems.length ? statsItems : [{ label: 'NAŠE PERFORMANSE', value: 'Uskoro', target: '/stats' }]),
+    ...(statsItems.length ? statsItems : [{ label: 'NAŠE PERFORMANSE', value: 'Pregled', target: statsPath }]),
   ];
 
   const tickerGroup = (hidden = false) => (

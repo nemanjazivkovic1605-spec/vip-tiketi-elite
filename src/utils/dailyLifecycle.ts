@@ -1,5 +1,6 @@
 import type { DailyAnalysisItem, DailyAnalysisStatus } from '../types';
 import { getDailyPublicationMeta } from './dailyPublication';
+import { getDailyAnalysisKickoff } from './kickoff';
 
 const DAILY_TIMEZONE = 'Europe/Belgrade';
 
@@ -22,6 +23,17 @@ const normalizeDailyStatusValue = (status?: string): DailyAnalysisStatus => {
 
 export const normalizeDailyAnalysisStatus = (status?: string): DailyAnalysisStatus =>
   normalizeDailyStatusValue(status);
+
+type DailyDisplayStatus = DailyAnalysisStatus | 'STARTED' | 'UNCONFIRMED';
+
+export function getDailyAnalysisDisplayStatus(item: DailyAnalysisItem, now = Date.now()): DailyDisplayStatus {
+  const status = normalizeDailyAnalysisStatus(item.status);
+  if (status !== 'ACTIVE') return status;
+  if (item.isFinished) return 'PENDING_REVIEW';
+  const kickoff = getDailyAnalysisKickoff(item);
+  if (!Number.isFinite(kickoff)) return 'UNCONFIRMED';
+  return kickoff <= now ? 'STARTED' : 'ACTIVE';
+}
 
 export const isFinishedDailyAnalysisStatus = (status?: string) => {
   const normalized = normalizeDailyAnalysisStatus(status);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { TicketStatus, TipPublicationStatus, type Tip } from '../src/types.ts';
 import { buildStatsSummary } from '../src/utils/publicStats.ts';
-import { calculateTicketUnitsProfit } from '../src/utils/tickets.ts';
+import { calculateTicketUnitsProfit, isPredictionLockedForUser } from '../src/utils/tickets.ts';
 import { preserveProductAdminEdits } from '../src/utils/productTicketAdminEdits.ts';
 import { getTicketProductType } from '../src/utils/ticketProduct.ts';
 import { mapActiveTicketForAccess, mapSafePickForPublic, mapTicketForPublic } from '../src/services/tickets/ticketMappers.ts';
@@ -55,8 +55,14 @@ test('public Safe Pick projection reveals only match data and remains readable f
   assert.equal((projection as any).automation, undefined);
   assert.equal((projection.matches[0] as any).settledFor, undefined);
   assert.equal(projection.matches[0].analysis, '');
-  assert.equal(mapActiveTicketForAccess(projection, projection, { canAccessFree: false, canAccessVip: false }).matches[0].prediction,
-    projection.matches[0].prediction);
+  const guestAccess = { canAccessFree: false, canAccessVip: false };
+  const guestTip = mapActiveTicketForAccess(mapTicketForPublic(safe), projection, guestAccess);
+  assert.equal(guestTip.matches[0].prediction, projection.matches[0].prediction);
+  assert.equal(isPredictionLockedForUser(guestTip, null, false, false), false);
+  assert.equal(isPredictionLockedForUser(mapTicketForPublic(safe), null, false, false), true);
+  const unsettledDraft = { ...projection, publicationStatus: TipPublicationStatus.DRAFT };
+  assert.equal(mapActiveTicketForAccess(mapTicketForPublic(safe), unsettledDraft, guestAccess).locked, true);
+  assert.equal(isPredictionLockedForUser(unsettledDraft, null, false, false), true);
 });
 
 test('publishes a sanitized Safe Pick projection regardless of the saved future access mode', async () => {

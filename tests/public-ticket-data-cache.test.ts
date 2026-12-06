@@ -107,5 +107,17 @@ test('a public ticket outage preserves the last verified snapshot and a cold cli
   assert.equal((await readPublicTicketData())?.count, 3);
   assert.equal((await readPublicTicketSummary())?.stats.all.completedCount, 3);
 
+  const preloaded = snapshots(`${date}T18:38:00Z`, 4);
+  window.__elitePublicTicketSummaryRequest = {
+    startedAt: Date.now(), result: Promise.resolve(preloaded.summary),
+  };
+  resetPublicTicketDataCache();
+  const fetchesBeforePreload = calls.length;
+  const [preloadedSummary, duplicateSummary] = await Promise.all([readPublicTicketSummary(), readPublicTicketSummary()]);
+  assert.equal(preloadedSummary?.stats.all.completedCount, 4);
+  assert.equal(duplicateSummary, preloadedSummary);
+  assert.equal(calls.length, fetchesBeforePreload);
+  assert.equal(window.__elitePublicTicketSummaryRequest, undefined);
+
   assert.ok(calls.every((path) => path === `${endpoint}public-ticket-archive` || path === `${endpoint}public-ticket-summary`));
 });

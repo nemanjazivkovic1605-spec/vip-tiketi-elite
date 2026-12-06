@@ -17,6 +17,17 @@ await build({ absWorkingDir: root, entryPoints: ['server/seo/prerender.tsx'], ou
 const originalFetch = globalThis.fetch;
 globalThis.fetch = async () => { throw new Error('Prerender ne sme pozivati mrežu, Firestore ili sportske API-je.'); };
 const escape = value => value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+const homeSummaryRequest = `<script>
+  (() => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 3800);
+    const result = fetch('/api/daily-results?action=public-ticket-summary', { credentials: 'omit', signal: controller.signal })
+      .then(response => response.ok ? response.json() : null)
+      .catch(() => null)
+      .finally(() => clearTimeout(timeout));
+    window.__elitePublicTicketSummaryRequest = { startedAt: Date.now(), result };
+  })();
+</script>`;
 try {
   const { renderSitePage, SITE_PAGES, SITE_STRUCTURED_DATA, siteMetadata } = await import(output.href);
   const template = await readFile(new URL('../dist/index.html', import.meta.url), 'utf8');
@@ -34,8 +45,9 @@ try {
     assert(!/\buserEmail\b|accessToken|refreshToken/.test(body), `Prerender ne sme sadržati privatne podatke: ${path}`);
     const markup = skeleton.replace('</head>', `${head(path)}<script data-site-fallback="true" type="application/ld+json">${JSON.stringify(SITE_STRUCTURED_DATA).replace(/</g, '\\u003c')}</script></head>`)
       .replace('<div id="root"></div>', `<div id="root" data-prerendered="true">${body}</div>`);
+    const pageMarkup = path === '/' ? markup.replace('<head>', `<head>${homeSummaryRequest}`) : markup;
     const target = path === '/' ? 'index' : path.slice(1);
-    await writeFile(new URL(`../dist/${target}.html`, import.meta.url), markup);
+    await writeFile(new URL(`../dist/${target}.html`, import.meta.url), pageMarkup);
   }
   // Live ticket/statistics data stay client-side and read-only; no fake snapshot is generated at build time.
   for (const path of ['/history', '/stats']) {

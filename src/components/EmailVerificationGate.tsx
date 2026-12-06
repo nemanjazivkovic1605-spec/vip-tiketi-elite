@@ -63,7 +63,7 @@ export default function EmailVerificationGate({ children }: EmailVerificationGat
         </div>
         <h2 className="mb-3 text-2xl font-display font-black">Potvrdite email adresu da biste nastavili.</h2>
         <p className="mb-8 text-sm leading-relaxed text-neutral-400">
-          Poslali smo verifikacioni link na <span className="font-bold text-neutral-200">{user.email}</span>. Dok email nije potvrđen, FREE i VIP tipovi ostaju zaključani.
+          Poslali smo verifikacioni link na <span className="font-bold text-neutral-200">{user.email}</span>. Potvrdom dobijate pristup svom korisničkom panelu.
         </p>
 
         {message && (
@@ -99,9 +99,10 @@ export default function EmailVerificationGate({ children }: EmailVerificationGat
           </button>
         </div>
 
-        <Link to="/login" className="mt-6 inline-block text-xs font-bold uppercase tracking-widest text-neutral-500 hover:text-gold-500">
-          Vrati se na prijavu
-        </Link>
+        <div className="mt-6 flex flex-wrap justify-center gap-x-4 gap-y-2 text-sm font-bold">
+          <Link to="/daily-tips" className="text-gold-500 hover:underline">Pogledajte besplatne tipove</Link>
+          <Link to="/login" className="text-neutral-400 hover:text-gold-500">Vrati se na prijavu</Link>
+        </div>
       </motion.div>
     </div>
   );

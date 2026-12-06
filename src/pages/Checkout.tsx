@@ -56,6 +56,7 @@ export default function Checkout() {
   const product = isPaymentProductId(productId) ? PAYMENT_PRODUCTS[productId] : null;
   const paymentNote = user?.email || 'UNESITE EMAIL U NAPOMENU UPLATE';
   const rsdPrice = product ? calculateRsdPrice(product.priceEur) : 0;
+  const paymentHelpUrl = `mailto:${PAYMENT_SUPPORT_EMAIL}?subject=${encodeURIComponent(`VIP uplata · ${product?.name ?? 'Elite VIP Tips'}`)}`;
 
   const ipsPayload = useMemo(
     () => product && !isSingleTicketProduct(productId) ? buildIpsQrPayload(product) : '',
@@ -132,11 +133,14 @@ export default function Checkout() {
       <section className="mx-auto max-w-6xl">
         <div className="mb-8 max-w-3xl">
           <div className="inline-flex items-center gap-2 rounded-full border border-gold-500/20 bg-gold-500/10 px-4 py-2 text-[10px] font-black uppercase tracking-widest text-gold-300">
-            <ShieldCheck size={14} /> Sigurna ručna uplata
+            <ShieldCheck size={14} /> Bankarska uplata
           </div>
           <h1 className="mt-4 font-display text-4xl font-black text-white md:text-5xl">Podaci za uplatu</h1>
           <p className="mt-3 text-sm leading-7 text-neutral-400">
-            Uplatite iznos na tekući račun i pošaljite dokaz o uplati. Pristup se aktivira nakon ručne provere.
+            Uplatite iznos na tekući račun, upišite email svog naloga u napomenu i pošaljite potvrdu uplate. Članstvo se aktivira nakon ručne provere.
+          </p>
+          <p className="mt-2 text-sm leading-6 text-neutral-400">
+            Za okvirno vreme obrade pre uplate <a href={paymentHelpUrl} className="text-gold-300 hover:underline">pitajte podršku</a>.
           </p>
         </div>
 
@@ -146,7 +150,7 @@ export default function Checkout() {
               <UserPlus className="mt-0.5 shrink-0 text-blue-300" size={20} />
               <div>
                 <p className="text-sm font-bold text-blue-100">Preporučujemo registraciju pre uplate.</p>
-                <p className="mt-1 text-xs leading-5 text-blue-200/65">Tako ćemo lakše povezati uplatu sa vašim nalogom i brže aktivirati pristup.</p>
+                <p className="mt-1 text-xs leading-5 text-blue-200/65">Koristite isti email za nalog, napomenu uz uplatu i potvrdu koju šaljete podršci.</p>
               </div>
             </div>
             <div className="flex shrink-0 gap-2">
@@ -237,17 +241,19 @@ export default function Checkout() {
           <div className="flex gap-3 rounded-2xl border border-gold-500/20 bg-gold-500/[0.06] p-4">
             <Landmark className="mt-0.5 shrink-0 text-gold-400" size={20} />
             <div>
-              <p className="text-sm font-bold text-gold-100">Uplata se proverava ručno.</p>
-              <p className="mt-1 text-xs leading-5 text-neutral-500">Pristup se aktivira nakon provere uplate.</p>
+              <p className="text-sm font-bold text-gold-100">Proverite aktivaciju članstva.</p>
+              <p className="mt-1 text-xs leading-5 text-neutral-400">
+                {user ? <>Status članstva je prikazan <Link to="/dashboard" className="text-gold-300 hover:underline">na vašem nalogu</Link>.</> : <>Prijavite se na nalog uz koji ste poslali uplatu i proverite status članstva.</>}{' '}
+                Za proveru uplate <a href={paymentHelpUrl} className="text-gold-300 hover:underline">pišite podršci</a> i navedite email naloga i datum uplate.
+              </p>
             </div>
           </div>
           <div className="flex gap-3 rounded-2xl border border-white/10 bg-white/[0.035] p-4">
             <Mail className="mt-0.5 shrink-0 text-gold-400" size={20} />
             <div>
-              <p className="text-sm font-bold text-neutral-200">Pošaljite dokaz o uplati.</p>
-              <p className="mt-1 text-xs leading-5 text-neutral-500">
-                Nakon uplate pošaljite dokaz kroz <Link to="/contact" className="text-gold-300 hover:text-gold-200">kontakt formu</Link> ili na{' '}
-                <a href={`mailto:${PAYMENT_SUPPORT_EMAIL}`} className="text-gold-300 hover:text-gold-200">{PAYMENT_SUPPORT_EMAIL}</a>.
+              <p className="text-sm font-bold text-neutral-200">Pošaljite potvrdu uplate.</p>
+              <p className="mt-1 text-xs leading-5 text-neutral-400">
+                Pošaljite potvrdu na <a href={paymentHelpUrl} className="text-gold-300 hover:underline">{PAYMENT_SUPPORT_EMAIL}</a> i navedite email naloga i naziv paketa.
               </p>
             </div>
           </div>

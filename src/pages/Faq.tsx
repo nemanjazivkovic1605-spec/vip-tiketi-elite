@@ -26,7 +26,7 @@ const faqItems: FaqItem[] = [
   },
   {
     question: 'Da li su tipovi sigurni?',
-    answer: 'Ne postoji 100% siguran tiket. Cilj platforme je da poveća šanse za profit kroz kvalitetnu analizu i disciplinovan pristup klađenju.',
+    answer: 'Svaki tiket nosi rizik gubitka. Na sajtu možete proveriti kvotu, vreme objave i ishod završenih tiketa.',
   },
   {
     question: 'Koliko tipova dnevno objavljujete?',
@@ -43,7 +43,7 @@ const faqItems: FaqItem[] = [
   },
   {
     question: 'Kako dobijam VIP tipove?',
-    answer: 'Nakon aktivacije članstva, pristup dobijaš direktno preko sajta, Telegram grupe ili privatnog kanala komunikacije.',
+    answer: 'Kada je VIP članstvo aktivno, prijavite se na sajt da biste videli VIP tipove i aktivne Elite tikete. Pojedinačni Elite tiket možete kupiti i bez članstva.',
   },
   {
     question: 'Da li početnici mogu koristiti platformu?',
@@ -59,7 +59,7 @@ const faqItems: FaqItem[] = [
   },
   {
     question: 'Da li garantujete profit?',
-    answer: 'Ne. Klađenje uvek nosi rizik i ELITE VIP TIPS ne garantuje siguran dobitak. Naš cilj je da kroz detaljne analize, statistiku i iskustvo dugoročno povećamo šanse za profit. Ukoliko pratite naše predloge disciplinovano i odgovorno upravljate budžetom, velika je verovatnoća da budete u plusu, što možete videti i kroz našu statistiku i rezultate.',
+    answer: 'Klađenje uvek nosi rizik gubitka. Objavljeni rezultati opisuju učinak ranijih tipova. U pregledu performansi možete videti uzorak, prolaznost i profit u jedinicama po periodu i kategoriji.',
   },
   {
     question: 'Da li mogu da otkažem članstvo?',

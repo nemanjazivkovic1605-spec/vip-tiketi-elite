@@ -1,6 +1,7 @@
 import React, { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Award, BarChart3, ChevronRight, Lock, Target, TrendingUp, Zap } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
 import { mockTipsService } from '../services/mockTips';
 import { readPublicStatsView } from '../services/publicStatsSummary';
 import { resetPublicTicketDataCache } from '../services/publicTicketData';
@@ -13,13 +14,26 @@ import { withTimeout } from '../utils/async';
 import { formatLeagueName } from '../utils/leagueMapper';
 import { calculateStats } from '../utils/ticketStats';
 import { getTicketProductType } from '../utils/ticketProduct';
+import { formatHistoryMonth } from '../utils/historyMonths';
+import { formatPublicStatsDate } from '../utils/publicStats';
 const AdminTicketEditor = lazy(() => import('../components/admin/AdminTicketEditor'));
 
 const formatPercent = (value = 0) => `${value >= 0 ? '+' : ''}${value.toFixed(1)}%`;
 const formatUnits = (value = 0) => `${value >= 0 ? '+' : ''}${value.toFixed(2)}u`;
 const formatRsd = (value = 0) => `${value >= 0 ? '+' : ''}${value.toLocaleString('sr-RS')} RSD`;
-type StatsFilter = 'all' | TicketProductType;
+const filterLabels = {
+  all: 'Svi tipovi',
+  vip_monthly: 'VIP mesečni tipovi',
+  elite_ticket: 'Elite tiket',
+  safe_pick: 'Safe Pick',
+} satisfies Record<'all' | TicketProductType, string>;
+type StatsFilter = keyof typeof filterLabels;
 type TicketFormat = 'singl' | 'dubl' | 'tripl' | 'combo';
+
+const getStatsFilter = (category: string | null): StatsFilter => {
+  if (category === 'vip_monthly' || category === 'elite_ticket' || category === 'safe_pick') return category;
+  return 'all';
+};
 
 const getTicketFormat = (tip: Tip): TicketFormat => {
   const matchCount = tip.matches?.length || 0;
@@ -57,10 +71,13 @@ const ticketRows = (tickets: Tip[]) =>
 export default function Stats() {
   const { user, isAdmin, canAccessFree, canAccessVip } = useAuth();
   const { applyAdminHistoryEdits, rememberAdminHistoryEdit } = useAdminHistoryEdits(isAdmin);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const statsFilter = getStatsFilter(searchParams.get('category'));
   const [stats, setStats] = useState<GlobalStats | null>(null);
+  const [loadedFilter, setLoadedFilter] = useState<StatsFilter | null>(null);
   const [showSavedStats, setShowSavedStats] = useState(false);
+  const [statsDate, setStatsDate] = useState<string | null>(null);
   const [comparisonStats, setComparisonStats] = useState<{ elite: GlobalStats | null; safe: GlobalStats | null; monthly: GlobalStats | null }>({ elite: null, safe: null, monthly: null });
-  const [statsFilter, setStatsFilter] = useState<StatsFilter>('vip_monthly');
   const [selectedMonth, setSelectedMonth] = useState<MonthlyStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [editingTip, setEditingTip] = useState<Tip | null>(null);
@@ -71,13 +88,14 @@ export default function Stats() {
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [monthLoading, setMonthLoading] = useState(false);
   const [monthLoadError, setMonthLoadError] = useState(false);
+  const statsRequest = useRef(0);
   const monthRequest = useRef(0);
   const monthDetailsRef = useRef<HTMLDivElement>(null);
   const [monthDetailsVisible, setMonthDetailsVisible] = useState(false);
 
   useEffect(() => {
     const element = monthDetailsRef.current;
-    if (!element) return;
+    if (!element || monthDetailsVisible) return;
     if (typeof IntersectionObserver === 'undefined') {
       setMonthDetailsVisible(true);
       return;
@@ -89,9 +107,10 @@ export default function Stats() {
     }, { rootMargin: '240px 0px' });
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [loading, monthDetailsVisible]);
 
   const fetchData = async (showLoading = false, filter: StatsFilter = statsFilter) => {
+    const request = ++statsRequest.current;
     if (showLoading) setLoading(true);
     setLoadError('');
     try {
@@ -99,10 +118,12 @@ export default function Stats() {
         Promise.all([mockTipsService.getPublicStatsBundle(filter), readPublicStatsView()]),
         'Statistika se učitava predugo. Pokušajte ponovo.',
       );
+      if (request !== statsRequest.current) return;
       const nextStats = statsBundle.selected;
 
       setStats(nextStats);
       setShowSavedStats(statsView.freshness !== 'current');
+      setStatsDate(statsView.summary?.generatedAt ?? null);
       setRefreshVersion((version) => version + 1);
       setComparisonStats({
         elite: statsBundle.elite,
@@ -114,16 +135,25 @@ export default function Stats() {
         return nextStats.monthlyBreakdown.find((month) => month.key === current.key) || nextStats.monthlyBreakdown[0] || null;
       });
     } catch (error) {
+      if (request !== statsRequest.current) return;
       console.error('Statistics load failed:', error);
+      if (showLoading) setStats(null);
       setLoadError('Statistika trenutno nije dostupna.');
     } finally {
-      if (showLoading) setLoading(false);
+      if (request === statsRequest.current) {
+        setLoadedFilter(filter);
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
     void fetchData(true, statsFilter);
-    return mockTipsService.subscribePublicStats(() => void fetchData(false, statsFilter));
+    const unsubscribe = mockTipsService.subscribePublicStats(() => void fetchData(false, statsFilter));
+    return () => {
+      statsRequest.current++;
+      unsubscribe();
+    };
   }, [statsFilter]);
 
   const openAdminEditor = async (tip: Tip) => {
@@ -180,11 +210,11 @@ export default function Stats() {
   const hasPublicStats = Boolean(stats?.completedCount);
 
   const overviewCards = useMemo(() => [
-    { label: 'Yield', value: hasPublicStats ? formatPercent(stats?.yield ?? 0) : '—', desc: 'Čist profit / ukupne units', icon: <TrendingUp className="text-gold-500" /> },
-    { label: 'Hit Rate', value: hasPublicStats ? `${stats?.hitRate ?? 0}%` : '—', desc: 'Pogođeni / završeni tiketi', icon: <Target className="text-gold-500" /> },
-    { label: 'Average Odds', value: hasPublicStats ? (stats?.averageOdds ?? 0).toFixed(2) : '—', desc: 'Prosečna kvota završenih tiketa', icon: <BarChart3 className="text-gold-500" /> },
-    { label: 'Units Profit', value: hasPublicStats ? formatUnits(stats?.unitsProfit ?? 0) : '—', desc: 'Profit u jedinicama po tipu', icon: <Award className="text-gold-500" /> },
-    { label: 'Profit RSD', value: hasPublicStats ? formatRsd(stats?.monthlyProfit ?? 0) : '—', desc: '1 unit = 1000 RSD', icon: <TrendingUp className="text-gold-500" /> },
+    { label: 'ROI', value: hasPublicStats ? formatPercent(stats?.roi ?? 0) : '—', desc: '(Neto jedinice ÷ uložene jedinice bez povrata) × 100', icon: <TrendingUp className="text-gold-500" /> },
+    { label: 'Prolaznost', value: hasPublicStats ? `${stats?.hitRate ?? 0}%` : '—', desc: 'Pogođeni tiketi ÷ (pogođeni + promašeni)', icon: <Target className="text-gold-500" /> },
+    { label: 'Prosečna kvota', value: hasPublicStats ? (stats?.averageOdds ?? 0).toFixed(2) : '—', desc: 'Prosek kvota na završenim tiketima', icon: <BarChart3 className="text-gold-500" /> },
+    { label: 'Neto rezultat', value: hasPublicStats ? formatUnits(stats?.unitsProfit ?? 0) : '—', desc: 'Neto rezultat u jedinicama', icon: <Award className="text-gold-500" /> },
+    { label: 'Preračunato u RSD', value: hasPublicStats ? formatRsd(stats?.monthlyProfit ?? 0) : '—', desc: 'Primer obračuna pri vrednosti od 1.000 RSD po jedinici', icon: <TrendingUp className="text-gold-500" /> },
     {
       label: 'Završeni Tiketi',
       value: hasPublicStats ? stats?.completedCount ?? 0 : '—',
@@ -206,11 +236,17 @@ export default function Stats() {
   const safeFormatStats = useMemo(() => getFormatStats(comparisonStats.safe), [comparisonStats.safe]);
 
   const monthOptions = stats?.monthlyBreakdown || [];
+  const firstMonth = monthOptions[monthOptions.length - 1]?.key;
+  const lastMonth = monthOptions[0]?.key;
+  const period = firstMonth && lastMonth
+    ? `${formatHistoryMonth(firstMonth)}${firstMonth !== lastMonth ? ` – ${formatHistoryMonth(lastMonth)}` : ''}`
+    : 'Svi dostupni meseci';
 
-  if (loading) {
+  if (loading || loadedFilter !== statsFilter) {
     return (
-      <div className="min-h-[50vh] flex items-center justify-center">
-        <div className="w-10 h-10 border-4 border-gold-500 border-t-transparent rounded-full animate-spin"></div>
+      <div className="min-h-[50vh] flex flex-col items-center justify-center gap-4" role="status">
+        <div aria-hidden="true" className="w-10 h-10 border-4 border-gold-500 border-t-transparent rounded-full animate-spin"></div>
+        <p className="text-sm text-neutral-400">Učitavamo performanse za kategoriju {filterLabels[statsFilter]}.</p>
       </div>
     );
   }
@@ -227,18 +263,22 @@ export default function Stats() {
     <div className="max-w-7xl mx-auto px-6 py-10">
       <div className="text-center mb-10">
         <h1 className="text-4xl md:text-5xl font-display font-bold mb-4">Naše <span className="gold-text">performanse</span></h1>
-        <p className="text-neutral-400">Transparentan pregled uspešnosti naših objavljenih tipova.</p>
-        {hasPublicStats && showSavedStats && (
-          <p className="mt-2 text-sm text-neutral-400" role="status">Prikaz uključuje sačuvanu statistiku.</p>
-        )}
+        <p className="text-neutral-400">Završeni javno objavljeni tiketi i njihov istorijski učinak.</p>
       </div>
 
-      <div className="mb-6 flex flex-wrap justify-center gap-2">
-        {(['vip_monthly','elite_ticket','safe_pick','all'] as const).map((option) => (
+      <div className="mb-6 flex flex-wrap justify-center gap-2" role="group" aria-label="Kategorija tiketa">
+        {(Object.keys(filterLabels) as StatsFilter[]).map((option) => (
           <button
             key={option}
             type="button"
-            onClick={() => setStatsFilter(option)}
+            aria-pressed={statsFilter === option}
+            onClick={() => {
+              setSearchParams((current) => {
+                const next = new URLSearchParams(current);
+                next.set('category', option);
+                return next;
+              }, { preventScrollReset: true });
+            }}
             className={`rounded-full border px-4 py-2 text-[10px] font-black uppercase tracking-widest transition ${
               statsFilter === option
                 ? option === 'elite_ticket'
@@ -257,10 +297,18 @@ export default function Stats() {
                     : 'border-white/10 bg-white/5 text-neutral-300 hover:border-gold-500/30 hover:text-gold-300'
             }`}
           >
-            {option === 'all' ? 'Svi' : option === 'elite_ticket' ? 'ELITE TIKET' : option === 'safe_pick' ? 'SAFE PICK' : 'VIP MESEČNI TIPOVI'}
+            {filterLabels[option]}
           </button>
         ))}
       </div>
+
+      {hasPublicStats && (
+        <p className="mb-6 text-center text-sm text-neutral-400" role="status">
+          {filterLabels[statsFilter]} · {period}
+          {statsDate && <> · {showSavedStats ? 'Sačuvano stanje od' : 'Osveženo'} <time dateTime={statsDate}>{formatPublicStatsDate(statsDate)}</time></>}
+          {!statsDate && showSavedStats && ' · Prikaz uključuje sačuvane podatke.'}
+        </p>
+      )}
 
       {!hasPublicStats && (
         <div className="mb-8 rounded-2xl border border-gold-500/20 bg-gold-500/[0.06] px-5 py-4 text-center">
@@ -293,7 +341,7 @@ export default function Stats() {
           <div className="glass rounded-[2rem] border border-purple-400/20 bg-gradient-to-br from-purple-500/10 via-transparent to-transparent p-5 md:p-6">
             <p className="text-[10px] uppercase tracking-[0.35em] text-purple-300">VIP MESEČNI TIPOVI statistika</p>
             <h2 className="mt-2 text-xl md:text-2xl font-display font-black">Dnevni VIP predlozi</h2>
-            <p className="mt-2 text-sm text-neutral-400">Odvojeno računanje za premium tikete sa većim kvotama i ciljem većeg profita.</p>
+            <p className="mt-2 text-sm text-neutral-400">Rezultati objavljenih tipova iz VIP paketa.</p>
             <div className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               <article className="rounded-2xl border border-white/10 bg-white/[0.04] p-4">
                 <div className="text-[10px] uppercase tracking-[0.3em] text-neutral-500">Tiketi</div>
