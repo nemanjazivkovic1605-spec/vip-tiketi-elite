@@ -1104,7 +1104,15 @@ export default function AdminDashboard() {
   };
 
   const handlePublishTip = async (tipId: string) => {
-    await mockTipsService.publishTip(tipId);
+    try {
+      await mockTipsService.publishTip(tipId);
+    } catch (error) {
+      const denied = (error as { code?: string })?.code === 'permission-denied';
+      alert(denied
+        ? 'Firestore je odbio objavu. Proverite da li ste prijavljeni verifikovanim administratorskim nalogom.'
+        : error instanceof Error ? error.message : 'Objavljivanje tiketa nije uspelo.');
+      return;
+    }
     await refreshData();
   };
 

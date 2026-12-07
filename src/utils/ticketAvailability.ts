@@ -27,3 +27,14 @@ export function getTicketSaleState(tip: TicketAvailability, now: Date | number =
   if (!Number.isFinite(kickoff)) return 'unavailable';
   return kickoff <= Number(now) ? 'started' : 'open';
 }
+
+export function assertManualTicketCanPublish(tip: TicketSchedule & Pick<Tip, 'status'>, now = Date.now()) {
+  if (![TicketStatus.PENDING, TicketStatus.POSTPONED].includes(tip.status)) return;
+  const kickoff = getFirstConfirmedTicketKickoff(tip);
+  if (!Number.isFinite(kickoff)) {
+    throw new Error('Unesite potvrđeno vreme početka za svaki meč pre objave tiketa.');
+  }
+  if (kickoff <= now) {
+    throw new Error('Tiket ne može biti objavljen nakon početka prvog meča.');
+  }
+}

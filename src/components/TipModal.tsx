@@ -40,11 +40,11 @@ export default function TipModal({ onClose, onSave, initialData }: TipModalProps
     eventTime: getMatchEventTime(match),
     time: getMatchEventTime(match),
   })) ?? [
-    { teams: '', homeTeam: '', awayTeam: '', league: '', prediction: '', odds: 1.5, time: '20:00', eventDate: date, eventTime: '20:00' }
+    { teams: '', homeTeam: '', awayTeam: '', league: '', prediction: '', odds: 1.5, time: '', eventDate: date, eventTime: '', eventTimeUnknown: true }
   ]);
 
   const addMatch = () => {
-    setMatches([...matches, { teams: '', homeTeam: '', awayTeam: '', league: '', prediction: '', odds: 1.5, time: '20:00', eventDate: date, eventTime: '20:00' }]);
+    setMatches([...matches, { teams: '', homeTeam: '', awayTeam: '', league: '', prediction: '', odds: 1.5, time: '', eventDate: date, eventTime: '', eventTimeUnknown: true }]);
   };
 
   const removeMatch = (index: number) => {
@@ -61,6 +61,7 @@ export default function TipModal({ onClose, onSave, initialData }: TipModalProps
     }
     if (field === 'eventTime') {
        updated[index].time = String(value);
+       updated[index].eventTimeUnknown = !value;
     }
     
     setMatches(updated);
@@ -115,7 +116,7 @@ export default function TipModal({ onClose, onSave, initialData }: TipModalProps
       matches: normalizedMatches
     };
 
-    if (!isPublishedBeforeFirstMatch(newTip)) {
+    if (newTip.publicationStatus === TipPublicationStatus.PUBLISHED && !isPublishedBeforeFirstMatch(newTip)) {
       alert('Tiket ne može biti objavljen nakon početka prvog meča.');
       return;
     }
@@ -299,7 +300,7 @@ export default function TipModal({ onClose, onSave, initialData }: TipModalProps
                         <label className="mb-1.5 block text-[9px] font-black uppercase tracking-widest text-neutral-500">Vreme početka meča</label>
                         <input
                           type="time"
-                          value={m.eventTime || m.time || '20:00'}
+                          value={m.eventTime || m.time || ''}
                           onChange={(e) => updateMatch(i, 'eventTime', e.target.value)}
                           className="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-2 text-xs outline-none focus:border-gold-500/50"
                         />

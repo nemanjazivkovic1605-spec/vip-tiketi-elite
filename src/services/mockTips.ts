@@ -51,6 +51,7 @@ import { recentHomepageTickets } from './homepageRecentTickets';
 import { readPublicTicketData, readPublicTicketSummary, resetPublicTicketDataCache } from './publicTicketData';
 import { projectSettledPublicTicket, ticketSnapshotDay } from '../utils/publicTicketSnapshot';
 import { readPublicTicketKickoffs } from './ticketPurchasesService';
+import { assertManualTicketCanPublish } from '../utils/ticketAvailability';
 
 const TICKETS_COLLECTION = 'tickets';
 const PUBLIC_TICKETS_COLLECTION = 'publicTickets';
@@ -704,6 +705,7 @@ export const mockTipsService = {
   },
 
   addTip: async (tip: Tip): Promise<void> => {
+    if (tip.publicationStatus === TipPublicationStatus.PUBLISHED) assertManualTicketCanPublish(tip);
     const normalized = normalizeTip({
       ...tip,
       source: 'admin',
@@ -726,6 +728,9 @@ export const mockTipsService = {
     if (plannedWrites > MAX_FRONTEND_BULK_WRITES) {
       throw new Error(`Masovni upis je prekinut: planirano je do ${plannedWrites} Firestore upisa. Koristite rucnu import skriptu sa dry-run proverom.`);
     }
+    uniqueTips.forEach(tip => {
+      if (tip.publicationStatus === TipPublicationStatus.PUBLISHED) assertManualTicketCanPublish(tip);
+    });
 
     await Promise.all(uniqueTips.map(async (tip) => {
       const normalized = normalizeTip({ ...tip, source: 'admin', publicationStatus: tip.publicationStatus || TipPublicationStatus.DRAFT });
@@ -782,6 +787,10 @@ export const mockTipsService = {
     }
 
     const previous = privateSnapshot.data() as Tip | undefined;
+    if (normalized.publicationStatus === TipPublicationStatus.PUBLISHED
+      && previous?.publicationStatus !== TipPublicationStatus.PUBLISHED) {
+      assertManualTicketCanPublish(updatedTip);
+    }
     normalized = preserveProductAdminEdits(previous, normalized);
     if (updatedTip.type && previous && updatedTip.type !== getTicketProductType(previous)) normalized.categoryManualOverride = true;
 
@@ -820,16 +829,16 @@ export const mockTipsService = {
       }
     }
     const snapshot = await getDoc(getTicketDoc(id));
-    if (snapshot.exists()) {
-      const existingTip = {
-        ...snapshot.data(),
-        id: snapshot.id,
-        publicationStatus: TipPublicationStatus.PUBLISHED,
-      } as Tip;
-      const normalized = normalizeTip(existingTip);
-      await setDoc(getTicketDoc(id), storedTicketData(normalized));
-      await syncPublicTicket(normalized);
-    }
+    if (!snapshot.exists()) throw new Error('Nacrt tiketa više nije dostupan.');
+    const existingTip = {
+      ...snapshot.data(),
+      id: snapshot.id,
+      publicationStatus: TipPublicationStatus.PUBLISHED,
+    } as Tip;
+    assertManualTicketCanPublish(existingTip);
+    const normalized = normalizeTip(existingTip);
+    await setDoc(getTicketDoc(id), storedTicketData(normalized));
+    await syncPublicTicket(normalized);
   },
 
   unpublishTip: async (id: string, options?: { syncDaily: boolean }): Promise<void> => {

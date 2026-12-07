@@ -40,9 +40,10 @@ const emptyMatch = (): Match => ({
   league: '',
   prediction: '1',
   odds: 1,
-  time: '20:00',
+  time: '',
   eventDate: new Date().toISOString().slice(0, 10),
-  eventTime: '20:00',
+  eventTime: '',
+  eventTimeUnknown: true,
   result: '',
   analysis: '',
 });
@@ -223,7 +224,7 @@ export default function TicketEditModal({ tip, onClose, onSave, onDelete }: Tick
       matches,
     } as Tip;
 
-    if (!isPublishedBeforeFirstMatch(candidate)) {
+    if (publicationStatus === TipPublicationStatus.PUBLISHED && !isPublishedBeforeFirstMatch(candidate)) {
       alert('Tiket ne može biti objavljen nakon početka prvog meča.');
       return null;
     }
@@ -255,6 +256,8 @@ export default function TicketEditModal({ tip, onClose, onSave, onDelete }: Tick
     try {
       await onSave(normalized);
       onClose();
+    } catch (error) {
+      alert(error instanceof Error ? error.message : 'Čuvanje tiketa nije uspelo.');
     } finally {
       setSaving(false);
     }
@@ -339,8 +342,10 @@ export default function TicketEditModal({ tip, onClose, onSave, onDelete }: Tick
                     <span className="mb-1.5 block text-[9px] font-black uppercase tracking-widest text-neutral-500">Vreme početka meča</span>
                     <input
                       type="time"
-                      value={match.eventTime || match.time || '20:00'}
-                      onChange={(event) => updateMatch(index, { eventTime: event.target.value, time: event.target.value })}
+                      value={match.eventTime || match.time || ''}
+                      onChange={(event) => updateMatch(index, {
+                        eventTime: event.target.value, time: event.target.value, eventTimeUnknown: !event.target.value,
+                      })}
                       className="w-full bg-black/40 border border-white/10 rounded-xl px-4 py-3 text-sm outline-none focus:border-gold-500/50"
                     />
                   </label>
