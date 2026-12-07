@@ -10,7 +10,6 @@ import {
   onSnapshot,
   orderBy,
   query,
-  setDoc,
   startAfter,
   updateDoc,
   where,
@@ -37,13 +36,13 @@ import {
 import { calculateStats } from '../utils/ticketStats';
 import { getDailyPublicationMeta, getKickoffTime } from '../utils/dailyPublication';
 import { getCachedQuery, invalidateCachedQueries } from './firestore/queryCache';
-import { deleteDocIfExists, setDocIfChanged } from './firestore/incrementalWrite';
+import { deleteDocIfExists } from './firestore/incrementalWrite';
 import { mapActiveTicketForAccess, mapSafePickForPublic, mapTicketForAdmin, mapTicketForFree, mapTicketForPublic, mapTicketForVip } from './tickets/ticketMappers';
 import { formatLeagueName } from '../utils/leagueMapper';
 import { getAutomaticProductTicketId, getTicketProductType } from '../utils/ticketProduct';
 import { getDailyAnalysisDates } from '../utils/dailyDates';
 import { getStatsFromSummary, readPublicStatsSummary, readPublicStatsView, subscribePublicStatsSummary } from './publicStatsSummary';
-import { updatePublicStatsTicket } from './firestore/publicStatsWrite';
+import { writeTicketWithPublicStats } from './firestore/publicStatsWrite';
 import { readHistoryPage } from './historyPageService';
 import { preserveProductAdminEdits } from '../utils/productTicketAdminEdits';
 import { activeTicketDateRange, isCurrentActiveTicket } from '../utils/activeTickets';
@@ -379,32 +378,26 @@ const storedTicketData = (tip: Tip) => {
   return removeUndefined(stored);
 };
 
-const syncPublicTicket = async (tip: Tip) => {
-  const normalized = normalizeTip(tip);
+const persistManualTicket = async (ticket: Tip) => {
+  const { id, status } = ticket;
+  const published = ticket.publicationStatus === TipPublicationStatus.PUBLISHED;
+  const publicTicket = published ? removeUndefined(mapTicketForPublic(ticket)) : null;
+  const safePick = published && getTicketProductType(ticket) === 'safe_pick'
+    && [TicketStatus.PENDING, TicketStatus.POSTPONED].includes(status)
+    ? removeUndefined(mapSafePickForPublic(ticket))
+    : null;
+  const statsTicket = publicTicket && isFinishedForStats(status) && hasRealTicketOdds(ticket)
+    ? publicTicket
+    : null;
 
-  if (normalized.publicationStatus !== TipPublicationStatus.PUBLISHED) {
-    await Promise.all([
-      deleteDocIfExists(getPublicTicketDoc(normalized.id)),
-      deleteDocIfExists(doc(db, PUBLIC_SAFE_PICKS_COLLECTION, normalized.id)),
-      updatePublicStatsTicket(normalized.id, null),
-    ]);
-    invalidatePublicTicketCache();
-    return;
-  }
-
-  await setDocIfChanged(getPublicTicketDoc(normalized.id), removeUndefined(mapTicketForPublic(normalized)));
-  if (getTicketProductType(normalized) === 'safe_pick'
-    && [TicketStatus.PENDING, TicketStatus.POSTPONED].includes(normalized.status)) {
-    await setDocIfChanged(doc(db, PUBLIC_SAFE_PICKS_COLLECTION, normalized.id), removeUndefined(mapSafePickForPublic(normalized)));
-  } else {
-    await deleteDocIfExists(doc(db, PUBLIC_SAFE_PICKS_COLLECTION, normalized.id));
-  }
-
-  if (isFinishedForStats(normalized.status) && hasRealTicketOdds(normalized)) {
-    await updatePublicStatsTicket(normalized.id, removeUndefined(mapTicketForPublic(normalized)));
-  } else {
-    await updatePublicStatsTicket(normalized.id, null);
-  }
+  await writeTicketWithPublicStats(db, id, statsTicket, (transaction) => {
+    transaction.set(getTicketDoc(id), storedTicketData(ticket));
+    if (publicTicket) transaction.set(getPublicTicketDoc(id), publicTicket);
+    else transaction.delete(getPublicTicketDoc(id));
+    const safePickRef = doc(db, PUBLIC_SAFE_PICKS_COLLECTION, id);
+    if (safePick) transaction.set(safePickRef, safePick);
+    else transaction.delete(safePickRef);
+  });
   invalidatePublicTicketCache();
 };
 
@@ -709,8 +702,7 @@ export const mockTipsService = {
       source: 'admin',
       publicationStatus: tip.publicationStatus || TipPublicationStatus.DRAFT,
     });
-    await setDoc(getTicketDoc(normalized.id), storedTicketData(normalized));
-    await syncPublicTicket(normalized);
+    await persistManualTicket(normalized);
   },
 
   addTips: async (newTips: Tip[]): Promise<void> => {
@@ -729,8 +721,7 @@ export const mockTipsService = {
 
     await Promise.all(uniqueTips.map(async (tip) => {
       const normalized = normalizeTip({ ...tip, source: 'admin', publicationStatus: tip.publicationStatus || TipPublicationStatus.DRAFT });
-      await setDoc(getTicketDoc(normalized.id), storedTicketData(normalized));
-      await syncPublicTicket(normalized);
+      await persistManualTicket(normalized);
     }));
   },
 
@@ -785,8 +776,7 @@ export const mockTipsService = {
     normalized = preserveProductAdminEdits(previous, normalized);
     if (updatedTip.type && previous && updatedTip.type !== getTicketProductType(previous)) normalized.categoryManualOverride = true;
 
-    await setDoc(getTicketDoc(normalized.id), storedTicketData(normalized));
-    await syncPublicTicket(normalized);
+    await persistManualTicket(normalized);
   },
 
   deleteTip: async (id: string): Promise<void> => {
@@ -802,7 +792,7 @@ export const mockTipsService = {
       deleteDoc(getTicketDoc(id)),
       deleteDocIfExists(getPublicTicketDoc(id)),
       deleteDocIfExists(doc(db, PUBLIC_SAFE_PICKS_COLLECTION, id)),
-      updatePublicStatsTicket(id, null),
+      writeTicketWithPublicStats(db, id, null),
     ]);
     invalidatePublicTicketCache();
   },
@@ -827,8 +817,7 @@ export const mockTipsService = {
         publicationStatus: TipPublicationStatus.PUBLISHED,
       } as Tip;
       const normalized = normalizeTip(existingTip);
-      await setDoc(getTicketDoc(id), storedTicketData(normalized));
-      await syncPublicTicket(normalized);
+      await persistManualTicket(normalized);
     }
   },
 
@@ -849,7 +838,7 @@ export const mockTipsService = {
     await Promise.all([
       deleteDocIfExists(getPublicTicketDoc(id)),
       deleteDocIfExists(doc(db, PUBLIC_SAFE_PICKS_COLLECTION, id)),
-      updatePublicStatsTicket(id, null),
+      writeTicketWithPublicStats(db, id, null),
     ]);
     invalidatePublicTicketCache();
   },
