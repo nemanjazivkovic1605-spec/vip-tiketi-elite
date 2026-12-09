@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
+import { createHostedPreview } from '../server/portable/hosted-preview.mjs';
+
+test('the standalone hosted preview is noindex and leaves all live data paths unavailable', async t => {
+  const fixture = await mkdtemp(join(tmpdir(),'evt-hosted-preview-'));
+  await mkdir(join(fixture,'assets'));
+  await writeFile(join(fixture,'index.html'),'<html><head><link rel="modulepreload" href="/assets/index-a.js"><link rel="stylesheet" href="/assets/index-a.css"><script src="/assets/index-a.js"></script></head><body><h1>Public preview fixture</h1></body></html>');
+  await writeFile(join(fixture,'assets','index-a.css'),'body { color: blue; }');
+  await writeFile(join(fixture,'assets','index-a.js'),'throw new Error("not for preview")');
+  await writeFile(join(fixture,'public-history-snapshot.json'),'{"fake":"never serve a snapshot"}');
+  const server = createHostedPreview(pathToFileURL(fixture+'/'));
+  server.listen(0,'0.0.0.0');
+  await once(server,'listening');
+  t.after(async () => {
+    const close = once(server,'close');
+    server.close();
+    await close;
+    await rm(fixture,{recursive:true,force:true});
+  });
+  const address = server.address();
+  assert(address && typeof address !== 'string');
+  const get = (path: string, opts?: RequestInit) => fetch(`http://127.0.0.1:${address.port}${path}`,opts);
+  const html = await get('/');
+  assert.equal(html.status,200);
+  assert.equal(html.headers.get('x-robots-tag'),'noindex, nofollow');
+  assert.equal(html.headers.get('cache-control'),'private, no-store');
+  assert.match(html.headers.get('content-security-policy') || '',/script-src 'none'; connect-src 'none'/);
+  assert.match(html.headers.get('content-security-policy') || '',/form-action 'none'; frame-src 'none'/);
+  const page = await html.text();
+  assert.match(page,/Izolovani pregled hostinga/);
+  assert.match(page,/Public preview fixture/);
+  assert.doesNotMatch(page,/<script\b|modulepreload/);
+  assert.equal((await get('/assets/index-a.css')).status,200);
+  for (const path of ['/assets/index-a.js','/public-history-snapshot.json','/admin','/login','/history','/stats','/sitemap.xml']) assert.equal((await get(path)).status,404,path);
+  assert.equal((await get('/api/daily-results')).status,503);
+  assert.equal((await get('/api/daily-results',{method:'POST',body:'{}'})).status,405);
+  assert.equal((await get('/_hosting-preview-health')).status,204);
+  assert.equal(await (await get('/',{method:'HEAD'})).text(),'');
+});
