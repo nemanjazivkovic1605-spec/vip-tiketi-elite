@@ -1,4 +1,4 @@
-{"source":"OpenLigaDB","license":"ODbL-1.0","league":"bl3","season":2026,"checkedAt":"2026-12-07T17:31:33.974Z","versions":{"15":"2026-11-29T21:27:16.113","16":"2026-12-06T21:24:13.02","17":"2026-11-13T13:51:39.587"},"fixtures":[
+{"source":"OpenLigaDB","license":"ODbL-1.0","league":"bl3","season":2026,"checkedAt":"2026-12-11T22:24:32.972Z","versions":{"15":"2026-11-29T21:27:16.113","16":"2026-12-06T21:24:13.02","17":"2026-12-11T21:52:19.077"},"fixtures":[
   {"id":84745,"group":1,"kickoffAt":"2026-08-07T17:00:00.000Z","home":"SV Waldhof Mannheim","away":"Fortuna Düsseldorf","finished":true,"ft":[2,1],"ht":[1,0]},
   {"id":84746,"group":1,"kickoffAt":"2026-08-08T12:00:00.000Z","home":"FC Ingolstadt 04","away":"Würzburger Kickers","finished":true,"ft":[2,2],"ht":[2,2]},
   {"id":84747,"group":1,"kickoffAt":"2026-08-08T12:00:00.000Z","home":"MSV Duisburg","away":"SV Meppen","finished":true,"ft":[3,0],"ht":[1,0]},
@@ -159,7 +159,7 @@
   {"id":84898,"group":16,"kickoffAt":"2026-12-06T12:30:00.000Z","home":"Jahn Regensburg","away":"Preußen Münster","finished":true,"ft":[1,1],"ht":[1,1]},
   {"id":84900,"group":16,"kickoffAt":"2026-12-06T15:30:00.000Z","home":"TSG 1899 Hoffenheim II","away":"1. FC Saarbrücken","finished":true,"ft":[2,1],"ht":[0,0]},
   {"id":84896,"group":16,"kickoffAt":"2026-12-06T18:30:00.000Z","home":"Alemannia Aachen","away":"TSV Havelse","finished":true,"ft":[5,1],"ht":[1,1]},
-  {"id":84910,"group":17,"kickoffAt":"2026-12-11T18:00:00.000Z","home":"Viktoria Köln","away":"Fortuna Düsseldorf","finished":false,"ft":null,"ht":null},
+  {"id":84910,"group":17,"kickoffAt":"2026-12-11T18:00:00.000Z","home":"Viktoria Köln","away":"Fortuna Düsseldorf","finished":true,"ft":[1,0],"ht":[0,0]},
   {"id":84906,"group":17,"kickoffAt":"2026-12-12T13:00:00.000Z","home":"Rot-Weiss Essen","away":"MSV Duisburg","finished":false,"ft":null,"ht":null},
   {"id":84908,"group":17,"kickoffAt":"2026-12-12T13:00:00.000Z","home":"SV Wehen Wiesbaden","away":"VfB Stuttgart II","finished":false,"ft":null,"ht":null},
   {"id":84909,"group":17,"kickoffAt":"2026-12-12T13:00:00.000Z","home":"SV Waldhof Mannheim","away":"Jahn Regensburg","finished":false,"ft":null,"ht":null},
