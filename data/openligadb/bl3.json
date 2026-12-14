@@ -1,4 +1,4 @@
-{"source":"OpenLigaDB","license":"ODbL-1.0","league":"bl3","season":2026,"checkedAt":"2026-12-13T20:21:15.195Z","versions":{"15":"2026-11-29T21:27:16.113","16":"2026-12-06T21:24:13.02","17":"2026-12-13T21:04:19.357","18":"2026-11-13T13:53:43.607"},"fixtures":[
+{"source":"OpenLigaDB","license":"ODbL-1.0","league":"bl3","season":2026,"checkedAt":"2026-12-14T23:25:12.907Z","versions":{"15":"2026-11-29T21:27:16.113","16":"2026-12-06T21:24:13.02","17":"2026-12-13T21:21:44.99","18":"2026-11-13T13:53:43.607"},"fixtures":[
   {"id":84745,"group":1,"kickoffAt":"2026-08-07T17:00:00.000Z","home":"SV Waldhof Mannheim","away":"Fortuna Düsseldorf","finished":true,"ft":[2,1],"ht":[1,0]},
   {"id":84746,"group":1,"kickoffAt":"2026-08-08T12:00:00.000Z","home":"FC Ingolstadt 04","away":"Würzburger Kickers","finished":true,"ft":[2,2],"ht":[2,2]},
   {"id":84747,"group":1,"kickoffAt":"2026-08-08T12:00:00.000Z","home":"MSV Duisburg","away":"SV Meppen","finished":true,"ft":[3,0],"ht":[1,0]},
@@ -168,7 +168,7 @@
   {"id":84905,"group":17,"kickoffAt":"2026-12-12T15:30:00.000Z","home":"Preußen Münster","away":"SV Meppen","finished":true,"ft":[2,1],"ht":[2,1]},
   {"id":84914,"group":17,"kickoffAt":"2026-12-13T12:30:00.000Z","home":"SG Sonnenhof Großaspach","away":"Alemannia Aachen","finished":true,"ft":[0,1],"ht":[0,1]},
   {"id":84911,"group":17,"kickoffAt":"2026-12-13T15:30:00.000Z","home":"FC Ingolstadt 04","away":"Fortuna Köln","finished":true,"ft":[2,0],"ht":[1,0]},
-  {"id":84907,"group":17,"kickoffAt":"2026-12-13T18:30:00.000Z","home":"Hansa Rostock","away":"SC Verl","finished":false,"ft":null,"ht":null},
+  {"id":84907,"group":17,"kickoffAt":"2026-12-13T18:30:00.000Z","home":"Hansa Rostock","away":"SC Verl","finished":true,"ft":[1,1],"ht":[0,0]},
   {"id":84920,"group":18,"kickoffAt":"2026-12-18T18:00:00.000Z","home":"Viktoria Köln","away":"SV Waldhof Mannheim","finished":false,"ft":null,"ht":null},
   {"id":84915,"group":18,"kickoffAt":"2026-12-19T13:00:00.000Z","home":"TSG 1899 Hoffenheim II","away":"SV Wehen Wiesbaden","finished":false,"ft":null,"ht":null},
   {"id":84917,"group":18,"kickoffAt":"2026-12-19T13:00:00.000Z","home":"MSV Duisburg","away":"Alemannia Aachen","finished":false,"ft":null,"ht":null},
