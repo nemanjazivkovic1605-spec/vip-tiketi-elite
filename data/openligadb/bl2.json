@@ -1,4 +1,4 @@
-{"source":"OpenLigaDB","license":"ODbL-1.0","league":"bl2","season":2026,"checkedAt":"2026-12-19T10:59:42.887Z","versions":{"13":"2026-11-29T15:29:51.993","14":"2026-12-06T15:24:06.493","15":"2026-12-13T15:27:29.04","16":"2026-12-18T20:26:46.89"},"fixtures":[
+{"source":"OpenLigaDB","license":"ODbL-1.0","league":"bl2","season":2026,"checkedAt":"2026-12-20T11:08:48.610Z","versions":{"13":"2026-11-29T15:29:51.993","14":"2026-12-06T15:24:06.493","15":"2026-12-13T15:27:29.04","16":"2026-12-19T22:26:39.4"},"fixtures":[
   {"id":83509,"group":1,"kickoffAt":"2026-08-07T18:30:00.000Z","home":"VfL Bochum","away":"Hertha BSC","finished":true,"ft":[0,1],"ht":[0,1]},
   {"id":83513,"group":1,"kickoffAt":"2026-08-08T11:00:00.000Z","home":"1. FC Heidenheim 1846","away":"VfL Osnabrück","finished":true,"ft":[4,3],"ht":[3,2]},
   {"id":83516,"group":1,"kickoffAt":"2026-08-08T11:00:00.000Z","home":"SV Darmstadt 98","away":"Holstein Kiel","finished":true,"ft":[2,2],"ht":[0,2]},
@@ -136,10 +136,10 @@
   {"id":83751,"group":15,"kickoffAt":"2026-12-13T12:30:00.000Z","home":"VfL Osnabrück","away":"FC St. Pauli","finished":true,"ft":[0,0],"ht":[0,0]},
   {"id":83760,"group":16,"kickoffAt":"2026-12-18T17:30:00.000Z","home":"1. FC Nürnberg","away":"VfL Osnabrück","finished":true,"ft":[2,2],"ht":[1,0]},
   {"id":83766,"group":16,"kickoffAt":"2026-12-18T17:30:00.000Z","home":"Energie Cottbus","away":"Holstein Kiel","finished":true,"ft":[1,0],"ht":[0,0]},
-  {"id":83752,"group":16,"kickoffAt":"2026-12-19T12:00:00.000Z","home":"VfL Wolfsburg","away":"DSC Arminia Bielefeld","finished":false,"ft":null,"ht":null},
-  {"id":83753,"group":16,"kickoffAt":"2026-12-19T12:00:00.000Z","home":"FC St. Pauli","away":"Hertha BSC","finished":false,"ft":null,"ht":null},
-  {"id":83765,"group":16,"kickoffAt":"2026-12-19T12:00:00.000Z","home":"Karlsruher SC","away":"Dynamo Dresden","finished":false,"ft":null,"ht":null},
-  {"id":83762,"group":16,"kickoffAt":"2026-12-19T19:30:00.000Z","home":"VfL Bochum","away":"1. FC Magdeburg","finished":false,"ft":null,"ht":null},
+  {"id":83752,"group":16,"kickoffAt":"2026-12-19T12:00:00.000Z","home":"VfL Wolfsburg","away":"DSC Arminia Bielefeld","finished":true,"ft":[1,1],"ht":[1,1]},
+  {"id":83753,"group":16,"kickoffAt":"2026-12-19T12:00:00.000Z","home":"FC St. Pauli","away":"Hertha BSC","finished":true,"ft":[1,4],"ht":[0,2]},
+  {"id":83765,"group":16,"kickoffAt":"2026-12-19T12:00:00.000Z","home":"Karlsruher SC","away":"Dynamo Dresden","finished":true,"ft":[3,4],"ht":[1,2]},
+  {"id":83762,"group":16,"kickoffAt":"2026-12-19T19:30:00.000Z","home":"VfL Bochum","away":"1. FC Magdeburg","finished":true,"ft":[2,3],"ht":[0,0]},
   {"id":83755,"group":16,"kickoffAt":"2026-12-20T12:30:00.000Z","home":"1. FC Heidenheim 1846","away":"Eintracht Braunschweig","finished":false,"ft":null,"ht":null},
   {"id":83756,"group":16,"kickoffAt":"2026-12-20T12:30:00.000Z","home":"Hannover 96","away":"1. FC Kaiserslautern","finished":false,"ft":null,"ht":null},
   {"id":83757,"group":16,"kickoffAt":"2026-12-20T12:30:00.000Z","home":"SV Darmstadt 98","away":"SpVgg Greuther Fürth","finished":false,"ft":null,"ht":null},
