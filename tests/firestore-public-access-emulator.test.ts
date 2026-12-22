@@ -2,7 +2,9 @@ import { readFile } from 'node:fs/promises';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment } from '@firebase/rules-unit-testing';
-import { Timestamp } from 'firebase/firestore';
+import { Timestamp, doc } from 'firebase/firestore';
+import { writeTicketWithPublicStats } from '../src/services/firestore/publicStatsWrite';
+import { TicketStatus, TipPublicationStatus, type Tip } from '../src/types';
 
 const emulatorAvailable = Boolean(process.env.FIRESTORE_EMULATOR_HOST);
 let environment: RulesTestEnvironment | undefined;
@@ -67,6 +69,29 @@ test('Firestore emulator permits public FREE and Safe Pick projections but prote
   await assertFails(regularDb.doc(registryEntry).get());
   await assertFails(blockedDb.doc(registryEntry).get());
 
+  const writeDb = adminDb as unknown as import('firebase/firestore').Firestore;
+  const ticketId = 'atomic-vip-publication';
+  const draft = { publicationStatus: 'DRAFT', isVip: true, analysis: 'Private VIP detail' };
+  await assertSucceeds(adminDb.doc(`tickets/${ticketId}`).set(draft));
+  const privateTicket = { ...draft, publicationStatus: 'PUBLISHED' };
+  const publicTicket = { publicationStatus: 'PUBLISHED', isVip: true, locked: true, analysis: '' };
+  const publish = (stats: Tip | null) => writeTicketWithPublicStats(writeDb, ticketId, stats, transaction => {
+    transaction.set(doc(writeDb, `tickets/${ticketId}`), privateTicket);
+    transaction.set(doc(writeDb, `publicTickets/${ticketId}`), publicTicket);
+  });
+  const rejectedStats = {
+    id: ticketId, publicationStatus: TipPublicationStatus.PUBLISHED, status: TicketStatus.PENDING,
+    locked: false, analysis: '',
+  } as Tip;
+  await assertFails(publish(rejectedStats));
+  assert.equal((await adminDb.doc(`tickets/${ticketId}`).get()).data()?.publicationStatus, 'DRAFT');
+  assert.equal((await guestDb.doc(`publicTickets/${ticketId}`).get()).exists, false);
+  await assertSucceeds(publish(null));
+  assert.equal((await guestDb.doc(`publicTickets/${ticketId}`).get()).data()?.locked, true);
+  assert.equal((await guestDb.doc(`publicTickets/${ticketId}`).get()).data()?.analysis, '');
+  await assertFails(guestDb.doc(`tickets/${ticketId}`).get());
+  await assertFails(regularDb.doc(`tickets/${ticketId}`).get());
+  assert.equal((await vipDb.doc(`tickets/${ticketId}`).get()).data()?.analysis, 'Private VIP detail');
 });
 
 after(async () => {
