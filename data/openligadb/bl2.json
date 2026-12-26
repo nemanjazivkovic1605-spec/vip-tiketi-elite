@@ -1,4 +1,4 @@
-{"source":"OpenLigaDB","license":"ODbL-1.0","league":"bl2","season":2026,"checkedAt":"2026-12-21T13:31:35.923Z","versions":{"13":"2026-11-29T15:29:51.993","14":"2026-12-06T15:24:06.493","15":"2026-12-13T15:27:29.04","16":"2026-12-20T15:39:51.157","17":"2026-11-05T16:36:43.1"},"fixtures":[
+{"source":"OpenLigaDB","license":"ODbL-1.0","league":"bl2","season":2026,"checkedAt":"2026-12-26T11:56:06.558Z","versions":{"13":"2026-11-29T15:29:51.993","14":"2026-12-06T15:24:06.493","15":"2026-12-13T15:27:29.04","16":"2026-12-26T07:27:57.923","17":"2026-11-05T16:36:43.1"},"fixtures":[
   {"id":83509,"group":1,"kickoffAt":"2026-08-07T18:30:00.000Z","home":"VfL Bochum","away":"Hertha BSC","finished":true,"ft":[0,1],"ht":[0,1]},
   {"id":83513,"group":1,"kickoffAt":"2026-08-08T11:00:00.000Z","home":"1. FC Heidenheim 1846","away":"VfL Osnabrück","finished":true,"ft":[4,3],"ht":[3,2]},
   {"id":83516,"group":1,"kickoffAt":"2026-08-08T11:00:00.000Z","home":"SV Darmstadt 98","away":"Holstein Kiel","finished":true,"ft":[2,2],"ht":[0,2]},
